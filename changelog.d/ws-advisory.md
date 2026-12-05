@@ -1,0 +1,1 @@
+- **Security:** the VS Code extension's `ws` dependency moves to 8.23.1, fixing a denial of service where a peer that sends Ping frames while not reading can exhaust the process's memory (GHSA-37g9-w4hg-h9qr). Upgrade the extension.
