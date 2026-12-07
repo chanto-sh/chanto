@@ -82,7 +82,12 @@ async fn fetching_converts_html_and_reports_failures() {
     let base = site().await;
     let (status, md) = fetch_markdown(&format!("{base}/page")).await.unwrap();
     assert_eq!(status, "200 OK");
-    assert!(md.contains("Title") && md.contains("Words & more"), "{md}");
+    // htmd escapes an inline Markdown special, and a backslash reads back as
+    // the text it escapes.
+    assert!(
+        md.contains("Title") && md.contains("Words \\& more"),
+        "{md}"
+    );
     assert!(!md.contains("evil()"), "scripts are dropped: {md}");
     assert_eq!(
         fetch_markdown(&format!("{base}/text")).await.unwrap().1,
