@@ -824,12 +824,19 @@ fn a_hooks_path_alone_only_counts_for_commands_that_run_hooks() {
         "git remote -v",
         "git stash list",
         "git ls-remote origin main",
+        "git -C ../other log",
+        "git --no-pager --literal-pathspecs log --oneline -3",
         "/usr/bin/git rev-parse HEAD",
     ] {
         assert_eq!(git_hooks_run_by(read), Some(&[][..]), "{read}");
     }
     let runs = |cmd: &str, hook: &str| git_hooks_run_by(cmd).is_some_and(|h| h.contains(&hook));
     assert!(runs("git status --porcelain", "post-index-change"));
+    assert!(runs(
+        "git -C ../other status --porcelain",
+        "post-index-change"
+    ));
+    assert!(runs("git --no-pager diff --stat", "post-index-change"));
     assert!(runs("git diff --stat", "post-index-change"));
     assert!(runs("git commit -m x", "pre-commit"));
     assert!(runs("git commit -m x", "commit-msg"));
@@ -841,7 +848,9 @@ fn a_hooks_path_alone_only_counts_for_commands_that_run_hooks() {
     assert!(runs("git merge x", "*"));
     for unknown in [
         "git -c core.hooksPath=x log",
-        "git -C ../other log",
+        "git --git-dir=/tmp/x log",
+        "git --work-tree=/tmp/x log",
+        "git -C",
         "GIT_DIR=x git log",
         "git",
         "git my-alias",
@@ -872,6 +881,16 @@ fn reads_in_a_repository_with_a_hooks_path_dont_ask() {
     assert!(!ask("git push origin main"), "no pre-push hook");
     assert!(!ask("ls -la"));
     assert!(ask("git log -1 && git commit -am x"), "pre-commit exists");
+    assert!(
+        ask_reason(
+            Mode::Auto,
+            ToolKind::Execute,
+            "Bash",
+            &serde_json::json!({"command": "git commit -m x"}),
+            &dir,
+        )
+        .contains("hooks or drivers")
+    );
     assert!(ask("echo $(git commit -m x)"));
     assert!(ask("git my-alias"));
     assert!(ask("git merge x"), "any hook present");
@@ -881,6 +900,29 @@ fn reads_in_a_repository_with_a_hooks_path_dont_ask() {
     assert!(ask("git status"));
     assert!(ask("git push"));
     assert!(!ask("git log -1"));
+    // A global option before the subcommand doesn't hide what git runs.
+    assert!(!ask("git --no-pager log -1"));
+    assert!(ask("git --no-pager status"));
+    // `-C` reads that repository's hooks, not the working directory's.
+    let other = dir.join("other");
+    std::fs::create_dir_all(other.join(".git")).unwrap();
+    std::fs::create_dir_all(other.join(".githooks")).unwrap();
+    std::fs::write(other.join(".githooks/pre-commit"), "#!/bin/sh\n").unwrap();
+    std::fs::write(
+        other.join(".git/config"),
+        "[core]\n\thooksPath = .githooks\n",
+    )
+    .unwrap();
+    assert!(!ask("git -C other log -1"), "other has no status hook");
+    assert!(!ask("git -C other status"), "other has no status hook");
+    assert!(ask("git -C other commit -m x"), "other has pre-commit");
+    // A Windows path spelled with backslashes loses them to the shell
+    // normalizer (`C:\x` → `C:x`), so spell it with slashes, which both
+    // platforms accept.
+    let other_path = other.display().to_string().replace('\\', "/");
+    assert!(!ask(&format!("git -C {other_path} log -1")));
+    assert!(ask(&format!("git -C {other_path} commit -m x")));
+    assert!(ask("git -C ~/repo log -1"), "the shell resolves ~");
     // Drivers make every git command ask, reads included.
     std::fs::write(
         dir.join(".git/config"),

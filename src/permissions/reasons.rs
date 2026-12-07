@@ -19,6 +19,13 @@ pub(crate) fn ask_reason(
         return "This URL may access local files, private metadata, or a restricted scheme.".into();
     }
     if kind == ToolKind::Execute {
+        let command = args["command"].as_str().unwrap_or("");
+        if reads_credentials(command) {
+            return "This command reads a saved login from your credential store.".into();
+        }
+        if git_would_run_repo_programs(command, cwd) {
+            return "This git command may run the repository's own hooks or drivers.".into();
+        }
         if crate::tools::bash::sandbox_on()
             && args["dangerouslyDisableSandbox"].as_bool() == Some(true)
             && crate::runs::container::for_path(cwd).is_none()

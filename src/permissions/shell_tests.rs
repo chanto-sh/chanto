@@ -590,6 +590,12 @@ fn static_auto_prompts_explain_the_boundary() {
             "destination paths",
         ),
         (
+            "Bash",
+            ToolKind::Execute,
+            serde_json::json!({"command":"gh auth token"}),
+            "credential store",
+        ),
+        (
             "Write",
             ToolKind::Edit,
             serde_json::json!({"file_path":".mcp.json"}),
