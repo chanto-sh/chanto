@@ -1344,6 +1344,14 @@ pub fn search_excludes() -> &'static [&'static str] {
 
 /// Mentions of secret files in a shell command (`cat .env`, `grep KEY ~/.aws/credentials`).
 pub fn command_touches_secret_file(cmd: &str) -> Option<String> {
+    // A heredoc body is data, not a command: `python3 - <<'EOF'` that writes
+    // about `.env` mentions the name without ever reading the file.
+    crate::permissions::split_shell(cmd)
+        .iter()
+        .find_map(|part| part_touches_secret_file(part))
+}
+
+fn part_touches_secret_file(cmd: &str) -> Option<String> {
     let words = shell_words::split(cmd)
         .unwrap_or_else(|_| cmd.split_whitespace().map(str::to_string).collect());
     words
