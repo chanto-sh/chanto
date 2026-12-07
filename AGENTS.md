@@ -36,7 +36,6 @@
 
 ## Security checks
 - Run `scripts/scorecard-check.sh` for OSV, workflow and local Scorecard checks. Advisory exceptions must include an applicability rationale; do not lower the baseline to silence a finding.
-- The block-buffer exception is version/checksum-limited by `scripts/check-advisory-exceptions.py`. Run `python3 -m unittest discover -s tests/scorecard` after changing it. Keep custom validation in a prerequisite job, not inside Scorecard's restricted publishing job.
 
 ## Fixing a vulnerability
 - For a bug that exposes users today (sandbox escape, permission bypass, leaked secrets), work from a private GitHub security advisory and its temporary fork, and keep the reproduction and impact there.
