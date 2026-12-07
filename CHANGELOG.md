@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+## v0.1.29 (December 7, 2026)
+
+- **`chanto providers` lists your own providers.** Providers defined under
+  `[providers.*]` in `config.toml` now appear with their kind and endpoint, so a model
+  like `fast/…` no longer looks unknown. A model whose prefix is not a configured
+  provider now says so, and points at `[providers.<id>]` plus a restart, instead of
+  suggesting `ollama pull`.
+- **`cd` to the project or /tmp is a known-safe step.** Auto mode no longer sends
+  `cd /tmp/build && cargo test` or `cd src && git status` to the model classifier:
+  `cd` goes wherever a path argument may, so it stays allowed into the project and
+  `/tmp` and still asks for `~`, `$`, `..` and an outside directory.
+- **Heredoc bodies are data.** A command like `python3 - <<'EOF'` that only
+  *mentions* `.env` in the text it feeds to a program no longer counts as reading
+  it, so auto mode stops asking about a heredoc that names a secret file without
+  opening one. The command line a heredoc is attached to is still checked.
+- **Fewer prompts for git reads.** A git command with a global option such as
+  `--no-pager` is no longer treated as unknown, and `git -C <dir>` now checks the
+  target repository's hooks instead of the working directory's, so reading another
+  checkout in auto mode no longer asks.
+- **A silent provider no longer hangs the turn.** Hosted providers get a 120 s
+  response-header timeout, and a stream that sends headers and then nothing fails with a
+  first-byte timeout instead of waiting forever. A 429 whose body names a usage limit,
+  quota or budget is reported as an exhausted plan limit, with when it resets, instead
+  of being retried four times.
+
 ## v0.1.28 (November 24, 2026)
 
 - **The installer makes `chanto` runnable.** When the install prefix (default
