@@ -1,6 +1,6 @@
 # The image ClusterFuzzLite builds the fuzz targets in (fuzz/). Pinned by
 # digest; dependabot keeps it current.
-FROM gcr.io/oss-fuzz-base/base-builder-rust@sha256:99ce521d18330119973205ac941a46f3aa5a1b13eb41d193127d1a1321e95c84
+FROM gcr.io/oss-fuzz-base/base-builder-rust@sha256:6f8e76ed447d22b110c981db608e20d9cd4d3a805d4276f356d28f8462314164
 
 # The image's own nightly predates the crate's rust-version.
 ENV RUSTUP_TOOLCHAIN=nightly-2026-10-11
