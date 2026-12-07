@@ -1332,6 +1332,9 @@ fn auto_safe_simple(p: &str) -> bool {
     }
     let sub = rest.first().map(|s| s.as_str()).unwrap_or("");
     match first.as_str() {
+        // The `outside` check above has already vetted where this goes: into
+        // the project or /tmp is safe, `~`, `$` and `..` never are.
+        "cd" => !sub.is_empty() && !sub.starts_with('-'),
         // Not `patch`, `unzip` or `tar x`: their input names the files they
         // write (see `shell_writes::Scan::unseen`). Not `sort`: the safe list
         // vets its options.

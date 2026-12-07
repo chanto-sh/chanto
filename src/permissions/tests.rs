@@ -599,6 +599,14 @@ fn auto_safe() {
     assert!(!auto_safe_command("rm -rf ${HOME}"));
     assert!(!auto_safe_command("awk 'BEGIN{system(\"x\")}'"));
     assert!(!auto_safe_command("perl -e 'system 1'"));
+    // `cd` goes only where a path argument may go: the project or /tmp.
+    assert!(auto_safe_command("cd sub && git status"));
+    assert!(auto_safe_command("cd /tmp/x && git status"));
+    assert!(!auto_safe_command("cd ~ && git status"));
+    assert!(!auto_safe_command("cd /etc && git status"));
+    assert!(!auto_safe_command("cd .. && git status"));
+    assert!(!auto_safe_command("cd - && git status"));
+    assert!(!auto_safe_command("cd && git status"));
 }
 
 #[test]
