@@ -639,6 +639,17 @@ fn env_files_and_secret_paths() {
     assert!(command_touches_secret_file("grep -n token ~/.aws/credentials").is_some());
     assert!(command_touches_secret_file("cp .env.example .env").is_some());
     assert!(command_touches_secret_file("cargo test && cat .env.example").is_none());
+    // A heredoc body is data: naming the file there reads nothing.
+    assert_eq!(
+        command_touches_secret_file("python3 - <<'EOF'\nprint(open('.env').read())\nEOF"),
+        None
+    );
+    // The command line a heredoc is attached to still counts.
+    assert_eq!(
+        command_touches_secret_file("cat <<'EOF' .env\nnotes\nEOF").as_deref(),
+        Some(".env")
+    );
+    assert!(command_touches_secret_file("cat .env <<'EOF'\nnotes\nEOF").is_some());
     let cfg = SecretsConfig {
         pass_env: vec!["GH_TOKEN".into(), "AWS_*".into()],
         ..Default::default()
