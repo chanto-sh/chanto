@@ -416,7 +416,7 @@ jobs:
           subject-name: ${{ steps.meta.outputs.image }}
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
-      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Sign the image
         env:
           IMAGE: ${{ steps.meta.outputs.image }}
@@ -530,7 +530,7 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: python3 packaging/check-published.py "$TAG" dist/SHA256SUMS --wait-seconds 600 --npm-binary "$RUNNER_TEMP/chanto-$TAG-x86_64-unknown-linux-musl/chanto"
-      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Verify published container signature and provenance
         env:
           GH_TOKEN: ${{ github.token }}
