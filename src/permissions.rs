@@ -1565,34 +1565,53 @@ fn config_programs(config: &str) -> RepoPrograms {
 
 /// A git command in a repository that would have git run the repository's programs.
 fn git_would_run_repo_programs(cmd: &str, cwd: &Path) -> bool {
-    use std::sync::OnceLock;
-    static GIT: OnceLock<regex::Regex> = OnceLock::new();
-    if !GIT
-        .get_or_init(|| regex::Regex::new(r"(^|[\s;&|(`])git\s").unwrap())
-        .is_match(cmd)
-    {
+    if !mentions_git(cmd) {
         return false;
     }
-    match repo_config_programs(cwd) {
+    // Each command in the pipeline may act on a different repository (`-C`),
+    // so read that repository's config rather than the working directory's.
+    split_shell(cmd)
+        .iter()
+        .any(|p| git_part_runs_repo_programs(p, cwd))
+}
+
+/// Whether `s` contains something that runs the `git` program.
+fn mentions_git(s: &str) -> bool {
+    use std::sync::OnceLock;
+    static GIT: OnceLock<regex::Regex> = OnceLock::new();
+    GIT.get_or_init(|| regex::Regex::new(r"(^|[\s;&|(`])git\s").unwrap())
+        .is_match(s)
+}
+
+fn git_part_runs_repo_programs(p: &str, cwd: &Path) -> bool {
+    let parsed = git_subcommand(p);
+    if parsed.is_none() && !mentions_git(p) {
+        // Neither plainly git nor anything else that runs it.
+        return false;
+    }
+    let dir = match parsed {
+        // `~` and `$` are resolved by the shell, so the repository is unknown.
+        Some((Some(d), _, _)) if d.starts_with('~') || d.contains('$') => return true,
+        Some((Some(d), _, _)) => cwd.join(d),
+        _ => cwd.to_path_buf(),
+    };
+    match repo_config_programs(&dir) {
         RepoPrograms::None => false,
         RepoPrograms::Any => true,
         // Hooks only run for commands that commit, check out, merge, push or
         // write the index; a command made only of reads never starts one.
         RepoPrograms::HooksOnly => {
-            let hooks = repo_hooks(cwd);
-            split_shell(cmd)
-                .iter()
-                .filter(|p| GIT.get().is_some_and(|g| g.is_match(&format!(" {p}"))))
-                .any(|p| match (git_hooks_run_by(p), &hooks) {
-                    (None, _) | (Some(_), None) => true,
-                    (Some(runs), Some(present)) => runs.iter().any(|h| {
-                        if *h == "*" {
-                            !present.is_empty()
-                        } else {
-                            present.iter().any(|p| p == h)
-                        }
-                    }),
-                })
+            let hooks = repo_hooks(&dir);
+            match (git_hooks_run_by(p), &hooks) {
+                (None, _) | (Some(_), None) => true,
+                (Some(runs), Some(present)) => runs.iter().any(|h| {
+                    if *h == "*" {
+                        !present.is_empty()
+                    } else {
+                        present.iter().any(|p| p == h)
+                    }
+                }),
+            }
         }
     }
 }
@@ -1645,17 +1664,45 @@ enum RepoPrograms {
 /// Every hook git can run, for commands that may run any of them.
 const ANY_HOOK: &[&str] = &["*"];
 
-/// The hooks a simple command (from [`split_shell`]) can make git run, or
-/// None when that can't be said: it isn't plainly `git <subcommand>`, it
-/// passes a global option (`-c` could point git anywhere), or the
-/// subcommand is unknown (it may be an alias that runs a shell).
-fn git_hooks_run_by(p: &str) -> Option<&'static [&'static str]> {
+/// Parse a simple command (from [`split_shell`]) into git's `-C` directory
+/// (if it moves), its subcommand and the arguments after it. Global options
+/// that change neither the repository nor what git runs are skipped, so
+/// `git -C dir --no-pager status` is still plainly `git status`. Anything
+/// else (`-c`, `--git-dir`, `--work-tree`, `--exec-path`, ...) could point
+/// git anywhere, so it returns None.
+fn git_subcommand(p: &str) -> Option<(Option<&str>, &str, Vec<&str>)> {
     let words: Vec<&str> = p.split_whitespace().collect();
-    let (first, rest) = words.split_first()?;
+    let first = *words.first()?;
     if first.rsplit('/').next() != Some("git") || first.contains('=') {
         return None;
     }
-    let (sub, args) = rest.split_first()?;
+    let mut i = 1;
+    let mut at = None;
+    while let Some(&word) = words.get(i) {
+        match word {
+            "-C" => {
+                at = Some(*words.get(i + 1)?);
+                i += 2;
+            }
+            "--no-pager"
+            | "--literal-pathspecs"
+            | "--no-optional-locks"
+            | "--no-replace-objects" => {
+                i += 1;
+            }
+            _ if word.starts_with('-') => return None,
+            _ => break,
+        }
+    }
+    Some((at, *words.get(i)?, words[i + 1..].to_vec()))
+}
+
+/// The hooks a simple command (from [`split_shell`]) can make git run, or
+/// None when that can't be said: it isn't plainly `git <subcommand>`, it
+/// passes a global option that could point git anywhere, or the subcommand
+/// is unknown (it may be an alias that runs a shell).
+fn git_hooks_run_by(p: &str) -> Option<&'static [&'static str]> {
+    let (_, sub, args) = git_subcommand(p)?;
     let has = |flags: &[&str]| args.iter().any(|a| flags.contains(a));
     const INDEX: &[&str] = &[
         "post-index-change",
@@ -1663,7 +1710,7 @@ fn git_hooks_run_by(p: &str) -> Option<&'static [&'static str]> {
         "post-checkout",
     ];
     const REFS: &[&str] = &["reference-transaction"];
-    Some(match *sub {
+    Some(match sub {
         "log" | "show" | "grep" | "rev-parse" | "merge-base" | "rev-list" | "cat-file"
         | "ls-files" | "ls-tree" | "ls-remote" | "archive" | "blame" | "annotate" | "describe"
         | "shortlog" | "show-ref" | "for-each-ref" | "name-rev" | "whatchanged"
@@ -1674,7 +1721,7 @@ fn git_hooks_run_by(p: &str) -> Option<&'static [&'static str]> {
         "tag" | "branch" => {
             let listing = args.is_empty()
                 || has(&["-l", "--list", "--show-current"])
-                || (*sub == "branch" && args.iter().all(|a| a.starts_with('-')));
+                || (sub == "branch" && args.iter().all(|a| a.starts_with('-')));
             let changes = has(&[
                 "-d",
                 "-D",
