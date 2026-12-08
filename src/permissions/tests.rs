@@ -534,7 +534,12 @@ fn sed_prints_only_when_told_to() {
         "sed -n '/external/,$p' x",
         "sed -n '$p' x",
         "sed --quiet '1,5p' x",
+        "sed --silent '1,5p' x",
+        "sed -E -n '1p' x",
+        "sed -r -n '1p' x",
+        "sed -u -n '1p' x",
         "sed -n p x",
+        "sed -n '/a\\/b/p' x",
         "/usr/bin/sed -n 1,5p x",
     ] {
         assert!(is_safe_command(cmd), "{cmd:?}");
@@ -552,6 +557,11 @@ fn sed_prints_only_when_told_to() {
         "sed -n -e '1p' x",
         "sed -n -f script.sed x",
         "sed -n '/x/w /tmp/y/p' x",
+        // No script at all, an unterminated address regex, and a second `p`
+        // outside the single final one.
+        "sed -n",
+        "sed -n '/abc p' x",
+        "sed -n '1p;2p' x",
     ] {
         assert!(!is_safe_command(cmd), "{cmd:?}");
     }
