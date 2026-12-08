@@ -107,3 +107,18 @@ async fn an_empty_or_oversized_page_is_refused() {
 fn the_tool_is_advertised() {
     assert!(crate::tools::Registry::builtin().get("Artifact").is_some());
 }
+
+#[test]
+fn the_tool_describes_itself() {
+    let artifact = Artifact;
+    assert_eq!(artifact.name(), "Artifact");
+    assert!(artifact.description().contains("sandboxed frame"));
+    let schema = artifact.schema();
+    assert_eq!(schema["required"], json!(["title", "html"]));
+    assert!(matches!(artifact.kind(), ToolKind::Interactive));
+    assert_eq!(
+        artifact.label(&json!({"title": "Sales chart"})),
+        "Artifact(Sales chart)"
+    );
+    assert_eq!(artifact.label(&json!({})), "Artifact(artifact)");
+}

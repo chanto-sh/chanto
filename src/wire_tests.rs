@@ -60,6 +60,14 @@ fn events_keep_the_shapes_the_server_has_always_sent() {
             json!({"type": "todos", "todos": [{"content": "a", "status": "pending", "activeForm": "Doing a"}]}),
         ),
         (
+            StreamEvent::Artifact {
+                id: "a1",
+                title: "Chart",
+                html: "<p>x</p>",
+            },
+            json!({"type": "artifact", "id": "a1", "title": "Chart", "html": "<p>x</p>"}),
+        ),
+        (
             StreamEvent::BackgroundAgent {
                 id: "b1",
                 description: "d",
