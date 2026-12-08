@@ -526,6 +526,83 @@ fn safe_commands() {
 }
 
 #[test]
+fn sed_prints_only_when_told_to() {
+    // Printing a line range is a read.
+    for cmd in [
+        "sed -n 1,20p Cargo.toml",
+        "sed -n '1,20p' Cargo.toml",
+        "sed -n '/external/,$p' x",
+        "sed -n '$p' x",
+        "sed --quiet '1,5p' x",
+        "sed --silent '1,5p' x",
+        "sed -E -n '1p' x",
+        "sed -r -n '1p' x",
+        "sed -u -n '1p' x",
+        "sed -n p x",
+        "sed -n '/a\\/b/p' x",
+        "/usr/bin/sed -n 1,5p x",
+    ] {
+        assert!(is_safe_command(cmd), "{cmd:?}");
+    }
+    // Writing in place, running commands, or reaching other files stays with
+    // the classifier.
+    for cmd in [
+        "sed -i '' 's/a/b/' Cargo.toml",
+        "sed 's/a/b/' Cargo.toml",
+        "sed -n '1p;e id' x",
+        "sed -n 'w /tmp/x' x",
+        "sed -n '1,2w /tmp/x' x",
+        "sed -n 's/a/b/p' x",
+        "sed -n 'r /etc/passwd' x",
+        "sed -n -e '1p' x",
+        "sed -n -f script.sed x",
+        "sed -n '/x/w /tmp/y/p' x",
+        // No script at all, an unterminated address regex, and a second `p`
+        // outside the single final one.
+        "sed -n",
+        "sed -n '/abc p' x",
+        "sed -n '1p;2p' x",
+    ] {
+        assert!(!is_safe_command(cmd), "{cmd:?}");
+    }
+}
+
+#[test]
+fn git_plumbing_reads_without_asking() {
+    for cmd in [
+        "git merge-base HEAD~1 HEAD",
+        "git rev-list --count HEAD",
+        "git cat-file -p HEAD",
+        "git for-each-ref --format='%(refname)'",
+        "git show-ref",
+        "git ls-tree HEAD",
+        "git diff-tree --no-commit-id --name-only -r HEAD",
+        "git count-objects -v",
+        "git name-rev HEAD",
+        "git check-ignore x",
+        "git check-attr -a x",
+        "git whatchanged -1",
+        "git verify-commit HEAD",
+        "git --version",
+        "git config --get user.name",
+        "git config --global --get user.name",
+        "git config --local --get user.name",
+    ] {
+        assert!(is_safe_command(cmd), "{cmd:?}");
+    }
+    for cmd in [
+        "git push origin main",
+        "git symbolic-ref HEAD refs/heads/x",
+        "git merge-tree --write-tree HEAD",
+        "git config --global --unset user.name",
+        "git config --global user.name x",
+        "git rev-list --output=x HEAD",
+    ] {
+        assert!(!is_safe_command(cmd), "{cmd:?}");
+    }
+}
+
+#[test]
 fn gh_polling_is_safe_but_writing_and_tokens_are_not() {
     // Polling GitHub is routine, so `gh`'s read subcommands run without
     // asking. The ones that write, run a command or print a credential must

@@ -1,0 +1,1 @@
+- **Auto mode:** read-only `sed -n` line-range prints and git plumbing (`merge-base`, `rev-list`, `cat-file`, `for-each-ref`, `show-ref`, `ls-tree`, `diff-tree` and similar) no longer reach the model classifier.

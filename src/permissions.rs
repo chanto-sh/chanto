@@ -937,11 +937,28 @@ const SAFE_SUBCOMMANDS: &[(&str, &[&str])] = &[
             "blame",
             "describe",
             "config --get",
+            "config --global --get",
+            "config --local --get",
             "shortlog",
             "reflog",
             "stash list",
             "grep",
             "fetch",
+            "merge-base",
+            "rev-list",
+            "cat-file",
+            "for-each-ref",
+            "show-ref",
+            "ls-tree",
+            "diff-tree",
+            "count-objects",
+            "name-rev",
+            "check-ignore",
+            "check-attr",
+            "whatchanged",
+            "verify-commit",
+            "verify-tag",
+            "--version",
         ],
     ),
     (
@@ -1212,6 +1229,9 @@ fn is_safe_simple(p: &str) -> bool {
     if first == "find" && (p.contains("-exec") || p.contains("-delete") || p.contains("-ok")) {
         return false;
     }
+    if first == "sed" {
+        return sed_reads_only(rest);
+    }
     if first == "git" && matches!(rest.first().copied(), Some("branch" | "tag" | "remote")) {
         // Listing only: `git branch`, `git branch -a -v`, `git remote -v`.
         return rest[1..].iter().all(|w| {
@@ -1232,6 +1252,61 @@ fn is_safe_simple(p: &str) -> bool {
                 .iter()
                 .any(|s| s.is_empty() || rest_str == *s || rest_str.starts_with(&format!("{s} ")))
     })
+}
+
+/// Whether a `sed` invocation only prints: `-n`/`--quiet`, a print script made
+/// of line addresses, and file operands. `sed` with `-i` writes, and `e`, `r`,
+/// `w`, `W`, `R` and `s///e` run or reach other files, so only the address +
+/// `p` form is safe. Quotes around the script are stripped first.
+fn sed_reads_only(rest: &[&str]) -> bool {
+    let mut script = None;
+    for word in rest {
+        let word = word.trim_matches(['\'', '"']);
+        match word {
+            "-n" | "--quiet" | "--silent" | "-E" | "-r" | "-u" => {}
+            // Any other option may write (`-i`), evaluate (`-e`) or read a
+            // script from a file (`-f`).
+            w if w.starts_with('-') => return false,
+            w if script.is_none() => script = Some(w),
+            // Later operands are the files to read.
+            _ => {}
+        }
+    }
+    script.is_some_and(sed_script_prints_only)
+}
+
+/// The script's non-regex characters must be a line address (`1,20`, `$`,
+/// `1,$`) and a single final `p`; `/…/` address regexes are allowed. Any
+/// command letter (`e`, `r`, `w`, `s`, …) fails the character check.
+fn sed_script_prints_only(script: &str) -> bool {
+    let mut outside = String::new();
+    let mut in_regex = false;
+    let mut escaped = false;
+    for c in script.chars() {
+        if in_regex {
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '/' {
+                in_regex = false;
+            }
+        } else if c == '/' {
+            in_regex = true;
+        } else {
+            outside.push(c);
+        }
+    }
+    if in_regex {
+        return false;
+    }
+    let Some(address) = outside.strip_suffix('p') else {
+        return false;
+    };
+    !address.contains('p')
+        && address
+            .chars()
+            .all(|c| c.is_ascii_digit() || matches!(c, ',' | '$' | ' '))
 }
 
 /// Whether the shell rewrites a word of `p` (a part from [`split_shell`])
