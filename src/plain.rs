@@ -290,6 +290,10 @@ impl Frontend for PlainFrontend {
                 ui::line(&ui::wrapped(&s, Color::Red));
             }
             Event::Todos(_) | Event::ToolProgress { .. } => {}
+            Event::Artifact { title, .. } => {
+                Self::close_text(&mut st);
+                ui::line(&ui::dim(&format!("◆ Artifact: {title}")));
+            }
             Event::Usage { .. } => {}
             Event::ModeChanged(m) => ui::line(&ui::dim(&format!("mode: {}", m.label()))),
             Event::Compacted { before, after } => ui::line(&ui::dim(&format!(

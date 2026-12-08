@@ -612,6 +612,31 @@
           ]
         },
         {
+          "description": "A self-contained HTML page the model made for the user: a chart, a\ndiagram or a small app. Clients render it in a sandboxed frame with no\nnetwork access; it is HTML, not Markdown.",
+          "type": "object",
+          "properties": {
+            "html": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "artifact"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "title",
+            "html"
+          ]
+        },
+        {
           "description": "The permission mode changed.",
           "type": "object",
           "properties": {

@@ -257,6 +257,17 @@ class TodosEvent(TypedDict):
     todos: List["Todo"]
 
 
+class ArtifactEvent(TypedDict):
+    """A self-contained HTML page the model made for the user: a chart, a
+    diagram or a small app. Clients render it in a sandboxed frame with no
+    network access; it is HTML, not Markdown.
+    """
+    type: Literal["artifact"]
+    html: str
+    id: str
+    title: str
+
+
 class ModeEvent(TypedDict):
     """The permission mode changed."""
     type: Literal["mode"]
@@ -360,6 +371,7 @@ StreamEvent = Union[
     ErrorEvent,
     InfoEvent,
     TodosEvent,
+    ArtifactEvent,
     ModeEvent,
     CompactedEvent,
     BackgroundAgentEvent,

@@ -184,11 +184,11 @@ function previewTitle(source, language) {
   const title = /<title[^>]*>([^<]{1,120})<\/title>/i.exec(source);
   return title ? title[1].trim() : `${language === 'svg' ? 'SVG' : 'HTML'} preview`;
 }
-async function showPreview(source, language) {
+async function showPreview(source, language, title) {
   const html = language === 'svg'
     ? `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>:root{color-scheme:light dark}html,body{margin:0;height:100%;display:grid;place-items:center}svg{max-width:100%;max-height:100%}</style>${source}`
     : source;
-  preview = {html, title: previewTitle(source, language)};
+  preview = {html, title: title || previewTitle(source, language)};
   native({type: 'preview', available: true});
   await renderPreview();
 }
@@ -436,6 +436,16 @@ function event(e, id) {
       break;
     }
     case 'todos': todos(e.todos); break;
+    // A page the model made for the user: show the newest one, and leave a
+    // card in the transcript so an earlier artifact can be opened again.
+    case 'artifact': {
+      const body = message('artifact', e.title || 'Artifact');
+      const open = node('button', 'Open', 'preview-artifact'); open.type = 'button';
+      open.onclick = () => action(() => showPreview(e.html, 'html', e.title));
+      body.append(open);
+      action(() => showPreview(e.html, 'html', e.title));
+      break;
+    }
     case 'mode': $('mode').value = e.mode; break;
     case 'busy': busy(true,e.label); break;
     case 'usage': usage = ` · context ${e.context_used}/${e.context_max} · tokens ${e.total_in} in / ${e.total_out} out`; busy(running); break;

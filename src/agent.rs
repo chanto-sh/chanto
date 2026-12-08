@@ -81,6 +81,12 @@ pub enum Event {
     Warn(String),
     Error(String),
     Todos(Vec<Todo>),
+    /// A self-contained HTML page the model made for the user to look at.
+    Artifact {
+        id: String,
+        title: String,
+        html: String,
+    },
     Usage {
         context_used: u64,
         context_max: u64,
@@ -346,6 +352,7 @@ fn event_json_raw(ev: &Event) -> Option<Value> {
                 .collect();
             E::Todos { todos }
         }
+        Event::Artifact { id, title, html } => E::Artifact { id, title, html },
         Event::ModeChanged(m) => E::Mode { mode: (*m).into() },
         Event::Compacted { before, after } => E::Compacted {
             before: *before,

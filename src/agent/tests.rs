@@ -74,6 +74,14 @@ fn every_event_streams_as_documented() {
             json!({"type": "todos", "todos": [{"content": "Write tests", "status": "in_progress", "activeForm": "Writing tests"}]}),
         ),
         (
+            Event::Artifact {
+                id: "a".into(),
+                title: "Chart".into(),
+                html: "<p>x</p>".into(),
+            },
+            json!({"type": "artifact", "id": "a", "title": "Chart", "html": "<p>x</p>"}),
+        ),
+        (
             Event::Usage {
                 context_used: 10,
                 context_max: 100,
@@ -1413,7 +1421,7 @@ impl Frontend for AllowingFrontend {
     }
 }
 
-fn make_interactive_env(
+pub(crate) fn make_interactive_env(
     base: &str,
     dir: &Path,
     mode: Mode,
