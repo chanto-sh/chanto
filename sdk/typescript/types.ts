@@ -221,6 +221,18 @@ export interface TodosEvent {
   todos: Todo[];
 }
 
+/**
+ * A self-contained HTML page the model made for the user: a chart, a
+ * diagram or a small app. Clients render it in a sandboxed frame with no
+ * network access; it is HTML, not Markdown.
+ */
+export interface ArtifactEvent {
+  type: "artifact";
+  html: string;
+  id: string;
+  title: string;
+}
+
 /** The permission mode changed. */
 export interface ModeEvent {
   type: "mode";
@@ -321,6 +333,7 @@ export type StreamEvent =
   | ErrorEvent
   | InfoEvent
   | TodosEvent
+  | ArtifactEvent
   | ModeEvent
   | CompactedEvent
   | BackgroundAgentEvent

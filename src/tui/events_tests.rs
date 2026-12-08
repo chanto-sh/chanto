@@ -132,6 +132,12 @@ async fn status_events_update_the_footer_state() {
         after: 1200,
     });
     assert!(t.notes().last().unwrap().contains("9000 → 1200"));
+    t.on_agent(Event::Artifact {
+        id: "a1".into(),
+        title: "Quarterly chart".into(),
+        html: "<p>x</p>".into(),
+    });
+    assert!(t.notes().last().unwrap().contains("Quarterly chart"));
     t.on_agent(Event::Status {
         key: "goal".into(),
         lines: vec!["goal: 1/3".into(), "step two".into()],

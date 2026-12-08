@@ -82,6 +82,14 @@ pub enum StreamEvent<'a> {
     Todos {
         todos: Vec<Todo<'a>>,
     },
+    /// A self-contained HTML page the model made for the user: a chart, a
+    /// diagram or a small app. Clients render it in a sandboxed frame with no
+    /// network access; it is HTML, not Markdown.
+    Artifact {
+        id: &'a str,
+        title: &'a str,
+        html: &'a str,
+    },
     /// The permission mode changed.
     Mode {
         mode: Mode,

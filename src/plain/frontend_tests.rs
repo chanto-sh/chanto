@@ -99,6 +99,11 @@ fn notices_and_status_events_print_without_opening_blocks() {
             before: 1000,
             after: 100,
         },
+        Event::Artifact {
+            id: "a1".into(),
+            title: "Quarterly chart".into(),
+            html: "<p>x</p>".into(),
+        },
         Event::Status {
             key: "goal".into(),
             lines: vec!["iteration 2".into()],

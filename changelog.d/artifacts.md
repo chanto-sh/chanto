@@ -1,0 +1,1 @@
+- **Artifacts:** a new `Artifact` tool lets the model show you a self-contained HTML page — a chart, a diagram, a report or a small interactive app — in the web UI's preview pane, and in a run's viewer. The page renders in a sandboxed frame with no network access, so it carries its CSS, scripts and data inline.

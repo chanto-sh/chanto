@@ -244,6 +244,10 @@ impl App {
                 }
                 self.limits = Some(s);
             }
+            Event::Artifact { title, .. } => self.note(
+                format!("◆ Artifact: {title} (view it in `chanto serve`)"),
+                pal().dim,
+            ),
             Event::Status { key, lines } => {
                 self.statuses.retain(|(k, _)| *k != key);
                 if !lines.is_empty() {

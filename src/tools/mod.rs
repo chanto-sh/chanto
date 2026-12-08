@@ -1,5 +1,6 @@
 //! Tool trait, registry and shared execution context.
 
+pub mod artifact;
 pub mod bash;
 pub mod browser;
 pub mod cloud;
@@ -172,6 +173,7 @@ impl Registry {
             Arc::new(web::WebSearch),
             Arc::new(browser::Browser),
             Arc::new(memory::Memory),
+            Arc::new(artifact::Artifact),
             Arc::new(misc::TodoWrite),
             Arc::new(misc::AskUserQuestion),
             Arc::new(misc::ExitPlanMode),
