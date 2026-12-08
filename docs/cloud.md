@@ -88,7 +88,7 @@ Sign in once with `chanto cloud login` (it opens the browser). Then:
 - **Agents:** `chanto agents list`, `create`, `edit`, `run <name> --wait` and `runs <name>`; `--org` picks a team org. See the [reference](./reference.md#chanto-cloud).
 - **Models:** Chanto cloud is also a model provider. `chanto -m chanto/<model>` (or pick it in `/model`) uses the same models as runs on our keys, counted toward your personal org's usage, or the org you choose with `chanto cloud org <slug>`.
 - **CI:** `chanto cloud run --agent <name> --wait` with `CHANTO_CLOUD_TOKEN` set starts an agent and fails the job unless the run succeeds. It works in any CI system that can run a shell script; the [reference](./reference.md#chanto-cloud) has GitHub Actions and GitLab CI examples.
-- **AI tools (MCP):** Chanto cloud is an MCP server at `<api>/mcp`. Claude Code, Cursor and other MCP clients can list, create and run agents and follow runs from a chat:
+- **AI tools (MCP):** Chanto cloud is an MCP server at `<api>/mcp`. Claude Code, Cursor and other MCP clients can list, create and run agents, follow runs and publish HTML artifacts from a chat:
 
   ```sh
   claude mcp add --transport http chanto-cloud https://api.chanto.sh/mcp \
