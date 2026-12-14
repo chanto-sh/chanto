@@ -34,7 +34,7 @@ jobs:
           TZ: UTC
       - name: Install preview renderer
         if: ${{ !cancelled() }}
-        uses: charmbracelet/vhs-action@49a6123f445f6678ccd64b996188219acd36468a # v2.1.2
+        uses: charmbracelet/vhs-action@0aaf74bab0f8f2acdeb31659800925cce8923073 # v3.0.0
         with:
           version: v0.12.1
       - name: Render preview gallery
