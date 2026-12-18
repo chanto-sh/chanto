@@ -1,0 +1,1 @@
+- **Security:** Shell commands whose heredoc body names a protected secret file now need approval again, just like commands on the command line. Upgrade.

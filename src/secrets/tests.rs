@@ -639,10 +639,10 @@ fn env_files_and_secret_paths() {
     assert!(command_touches_secret_file("grep -n token ~/.aws/credentials").is_some());
     assert!(command_touches_secret_file("cp .env.example .env").is_some());
     assert!(command_touches_secret_file("cargo test && cat .env.example").is_none());
-    // A heredoc body is data: naming the file there reads nothing.
-    assert_eq!(
-        command_touches_secret_file("python3 - <<'EOF'\nprint(open('.env').read())\nEOF"),
-        None
+    // A heredoc body is passed to the command, so naming a secret file there
+    // still counts even when the command line itself doesn't name it.
+    assert!(
+        command_touches_secret_file("python3 - <<'EOF'\nprint(open('.env').read())\nEOF").is_some()
     );
     // The command line a heredoc is attached to still counts.
     assert_eq!(
