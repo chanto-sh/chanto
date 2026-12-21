@@ -201,7 +201,7 @@ jobs:
           curl -fsSL --retry 5 -o llama.zip \
             "https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA_BUILD/llama-$LLAMA_BUILD-bin-win-cpu-x64.zip"
           echo "$LLAMA_WINDOWS_SHA256  llama.zip" | sha256sum -c -
-          mkdir llama && unzip -q llama.zip -d llama
+          mkdir llama && powershell -NoProfile -Command "Expand-Archive -LiteralPath llama.zip -DestinationPath llama -Force"
           llama/llama-server.exe -m model.gguf --port 8080 \
             --jinja --reasoning off \
             -c 16384 -t 4 --temp 0 --seed 1 > server.log 2>&1 &
