@@ -4,6 +4,7 @@
 
 ## v0.1.30 (December 20, 2026)
 
+- **Security:** Shell commands whose heredoc body names a protected secret file now need approval again, just like commands on the command line. Upgrade.
 - **Auto mode:** read-only `sed -n` line-range prints and git plumbing (`merge-base`, `rev-list`, `cat-file`, `for-each-ref`, `show-ref`, `ls-tree`, `diff-tree` and similar) no longer reach the model classifier.
 - **Artifacts:** a new `Artifact` tool lets the model show you a self-contained HTML page — a chart, a diagram, a report or a small interactive app — in the web UI's preview pane, and in a run's viewer. The page renders in a sandboxed frame with no network access, so it carries its CSS, scripts and data inline.
 - **Auto mode:** fewer prompts. An action the classifier already allowed for the current prompt is not sent to it again (the same `cargo test` twice no longer costs two classifier calls or risks flipping into a prompt); "Always allow" on an edit prompt in auto or accept-edits mode now remembers that path for the session instead of doing nothing; and the permission dialog shows its keys under the options while the highlight moves to "No" when you type a reason.
