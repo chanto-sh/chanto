@@ -659,16 +659,20 @@ pub fn choose(title: &str, body: &str, options: &[String]) -> Option<usize> {
         "\n{}\n",
         format!("╭─ {title} ").with(Color::Yellow).bold()
     ));
-    for l in body.lines() {
-        s.push_str(&format!(
-            "{} {}\n",
-            "│".with(Color::Yellow),
-            crate::util::truncate(l, w)
-        ));
+    // Wrapped, not cut: the thing being approved (a command, a diff) has to
+    // be readable in full before a number is pressed.
+    for l in word_wrap(body, w).lines() {
+        s.push_str(&format!("{} {}\n", "│".with(Color::Yellow), l));
     }
     s.push_str(&format!("{}\n", "╰─".with(Color::Yellow)));
     for (i, o) in options.iter().enumerate() {
-        s.push_str(&format!("  {} {}\n", format!("{}.", i + 1).bold(), o));
+        for (j, l) in word_wrap(o, w.saturating_sub(6)).lines().enumerate() {
+            if j == 0 {
+                s.push_str(&format!("  {} {}\n", format!("{}.", i + 1).bold(), l));
+            } else {
+                s.push_str(&format!("     {l}\n"));
+            }
+        }
     }
     s.push_str(&dim("  (number to choose, esc to cancel)"));
     s.push('\n');

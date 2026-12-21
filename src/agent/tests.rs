@@ -1536,6 +1536,111 @@ async fn auto_mode_offers_a_classifier_block_to_the_human() {
     );
 }
 
+fn classifier_requests(seen: &Mutex<Vec<Value>>) -> usize {
+    seen.lock()
+        .unwrap()
+        .iter()
+        .filter(|b| {
+            b["messages"][0]["content"]
+                .as_str()
+                .is_some_and(|s| s.contains("safety monitor"))
+        })
+        .count()
+}
+
+#[tokio::test]
+async fn auto_mode_does_not_reclassify_an_action_it_already_allowed() {
+    let dir = tmpdir("auto-cache");
+    // `echo hi > out.txt` isn't statically safe, so the classifier decides.
+    // The model asks for the identical command twice in one prompt: the second
+    // one reuses the verdict instead of another classifier call (which could
+    // flip an identical action into a prompt).
+    let (base, seen) = mock_server(vec![
+        json!({"tool_calls": tc("Bash", json!({"command": "echo hi > out.txt"}))}),
+        json!({"content": "{\"decision\":\"allow\",\"reason\":\"writes a file in the project\"}"}),
+        json!({"tool_calls": tc("Bash", json!({"command": "echo hi > out.txt"}))}),
+        json!({"content": "done"}),
+    ])
+    .await;
+    let fe = Arc::new(AllowingFrontend {
+        asked: Mutex::new(vec![]),
+    });
+    let env = make_interactive_env(&base, &dir, Mode::Auto, fe.clone());
+    let mut agent = Agent::new(env);
+    agent.typed_input = true;
+    agent
+        .run_turn("write some notes", vec![], CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(
+        classifier_requests(&seen),
+        1,
+        "one classifier call for two identical calls"
+    );
+    assert!(
+        fe.asked.lock().unwrap().is_empty(),
+        "neither call should have prompted"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn a_new_prompt_reasks_the_classifier_about_the_same_action() {
+    let dir = tmpdir("auto-cache-reset");
+    // A later prompt can change what the user allows, so the next turn asks
+    // again even for the identical command.
+    let (base, seen) = mock_server(vec![
+        json!({"tool_calls": tc("Bash", json!({"command": "echo hi > out.txt"}))}),
+        json!({"content": "{\"decision\":\"allow\",\"reason\":\"requested\"}"}),
+        json!({"content": "done"}),
+        json!({"tool_calls": tc("Bash", json!({"command": "echo hi > out.txt"}))}),
+        json!({"content": "{\"decision\":\"block\",\"reason\":\"the user said stop writing files\"}"}),
+        json!({"content": "done"}),
+    ])
+    .await;
+    let fe = Arc::new(AllowingFrontend {
+        asked: Mutex::new(vec![]),
+    });
+    let env = make_interactive_env(&base, &dir, Mode::Auto, fe.clone());
+    let mut agent = Agent::new(env);
+    agent.typed_input = true;
+    agent
+        .run_turn("write some notes", vec![], CancellationToken::new())
+        .await
+        .unwrap();
+    agent.typed_input = true;
+    agent
+        .run_turn(
+            "stop writing files, just answer",
+            vec![],
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(classifier_requests(&seen), 2, "a new prompt asks again");
+    assert_eq!(
+        fe.asked.lock().unwrap().len(),
+        1,
+        "the second prompt's block reached the user"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn session_edit_rules_are_absolute_and_skip_empty_subjects() {
+    let rules = super::authorize::session_edit_rules(
+        Path::new("/work/app"),
+        &["src/a.rs".into(), "".into(), "/tmp/other.txt".into()],
+    );
+    assert_eq!(
+        rules,
+        [
+            "Edit(///work/app/src/a.rs)".to_string(),
+            "Edit(///tmp/other.txt)".to_string()
+        ]
+    );
+}
+
 #[test]
 fn auto_deny_timeout_only_applies_to_auto_mode() {
     assert_eq!(
@@ -6768,6 +6873,17 @@ async fn auto_mode_survives_always_allow_on_a_protected_edit() {
         ),
         "the approval must not create a blanket protected-file grant"
     );
+    // It did remember the one path the user approved, for this session.
+    assert!(
+        matches!(
+            env.rules
+                .read()
+                .unwrap()
+                .check("Write", &[dir.join(".mcp.json").display().to_string()],),
+            Some(crate::permissions::Decision::Allow)
+        ),
+        "Always allow should approve the same file again without asking"
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -7119,4 +7235,58 @@ async fn every_waiter_waits_for_the_snapshot() {
     let start = Instant::now();
     env.wait_snapshot().await;
     assert!(start.elapsed() < Duration::from_millis(500));
+}
+
+#[test]
+fn the_meter_speaks_only_when_there_is_something_to_do_about_it() {
+    // Plenty of room and no budget: nothing to tell the model.
+    assert_eq!(crate::agent::turn::meter_line(0, 131_072, None), None);
+    assert_eq!(crate::agent::turn::meter_line(60_000, 131_072, None), None);
+    assert_eq!(
+        crate::agent::turn::meter_line(10_000, 0, None),
+        None,
+        "a model with no known window"
+    );
+    // Half the window: say how much, and what happens when it fills.
+    let line = crate::agent::turn::meter_line(70_000, 131_072, None).unwrap();
+    assert!(line.contains("53% of the context window"), "{line}");
+    assert!(line.contains("70.0k of 131072 tokens"), "{line}");
+    assert!(line.contains("compacted away without asking"), "{line}");
+    // A budget only speaks once it is nearly gone, and names the tightest one.
+    let budget = Some(("session", 4.1, 5.0));
+    assert_eq!(
+        crate::agent::turn::meter_line(1_000, 131_072, Some(("session", 1.0, 5.0))),
+        None
+    );
+    let line = crate::agent::turn::meter_line(1_000, 131_072, budget).unwrap();
+    assert!(
+        line.contains("$4.10 of the session budget of $5.00"),
+        "{line}"
+    );
+    assert!(!line.contains("context window"), "{line}");
+    // Both at once, in one reminder.
+    let line = crate::agent::turn::meter_line(70_000, 131_072, budget).unwrap();
+    assert!(
+        line.contains("context window") && line.contains("session budget"),
+        "{line}"
+    );
+}
+
+#[tokio::test]
+async fn a_full_window_tells_the_model_about_it() {
+    let dir = tmpdir("meter");
+    let (base, _seen) = mock_server(vec![]).await;
+    let mut agent = Agent::new(make_env(&base, &dir, Mode::Default, 32768));
+    // The system prompt alone is well under half of that: nothing to report.
+    assert!(agent.meter().is_none());
+    // Past half the window (one token is about four characters).
+    agent.messages.push(Message::user("x".repeat(100_000)));
+    let line = agent
+        .meter()
+        .expect("a reminder once the window is half full");
+    assert!(
+        line.contains("of the context window is in use") && line.contains("of 32768 tokens"),
+        "{line}"
+    );
+    let _ = std::fs::remove_dir_all(dir);
 }

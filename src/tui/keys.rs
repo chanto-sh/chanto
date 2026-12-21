@@ -70,11 +70,19 @@ impl App {
             self.on_work_key(k);
             return;
         }
-        // The shortcuts overlay is dismissed by any key, except a bare modifier
-        // press (tapping shift/ctrl on its own shouldn't close it).
+        // The shortcuts overlay: its list is longer than most terminals, so the
+        // scroll keys move through it; any other key (except a bare modifier
+        // press) closes it.
         if self.help {
-            if !matches!(k.code, KeyCode::Modifier(_)) {
-                self.help = false;
+            match k.code {
+                KeyCode::Modifier(_) => {}
+                KeyCode::Up | KeyCode::Char('k') => {
+                    self.help_scroll = self.help_scroll.saturating_sub(1)
+                }
+                KeyCode::Down | KeyCode::Char('j') => self.help_scroll += 1,
+                KeyCode::PageUp => self.help_scroll = self.help_scroll.saturating_sub(10),
+                KeyCode::PageDown => self.help_scroll += 10,
+                _ => self.help = false,
             }
             return;
         }
@@ -129,11 +137,13 @@ impl App {
         // Global shortcuts.
         match k.code {
             KeyCode::Char('c') if ctrl => {
-                if !self.input.is_empty() {
+                // A running turn comes first: ctrl+c stops it even when there's
+                // a draft in the box (typing is how you often interrupt).
+                if self.busy {
+                    self.interrupt();
+                } else if !self.input.is_empty() {
                     self.input.set("");
                     self.popup = None;
-                } else if self.busy {
-                    self.interrupt();
                 } else if self
                     .ctrl_c_at
                     .map(|t| t.elapsed() < Duration::from_secs(2))
@@ -226,6 +236,7 @@ impl App {
             // `?` on an empty prompt opens the shortcuts the footer advertises.
             KeyCode::Char('?') if self.input.is_empty() && self.popup.is_none() => {
                 self.help = true;
+                self.help_scroll = 0;
                 return;
             }
             KeyCode::Char('v') if ctrl => {
@@ -284,7 +295,9 @@ impl App {
                         .unwrap_or(false)
                     {
                         self.esc_at = None;
-                        self.open_picker("/rewind");
+                        if !self.open_picker("/rewind") {
+                            self.hint = Some(("Nothing to rewind".into(), Instant::now()));
+                        }
                     } else {
                         self.esc_at = Some(Instant::now());
                     }
@@ -801,6 +814,9 @@ impl App {
                 };
                 if let Some(i) = pick {
                     if i == 2 {
+                        // The highlight follows the choice: option 3 is being
+                        // answered while the reason is typed.
+                        *sel = 2;
                         *feedback = Some(Input::default());
                         return;
                     }

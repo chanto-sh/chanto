@@ -97,8 +97,10 @@ fn tool(done: bool) -> Block {
 fn status_line_cost_is_short_and_hidden_when_free() {
     assert_eq!(cost_label(0.0, false), None, "local models and plan logins");
     assert_eq!(cost_label(0.0123, false).as_deref(), Some("$0.0123"));
-    assert_eq!(cost_label(1.5, true).as_deref(), Some("$1.50?"));
-    assert_eq!(cost_label(0.0, true).as_deref(), Some("$?"));
+    // `+`: unpriced calls too, so the number is a lower bound rather than a
+    // total nobody should trust.
+    assert_eq!(cost_label(1.5, true).as_deref(), Some("$1.50+"));
+    assert_eq!(cost_label(0.0, true).as_deref(), Some("$0+"));
 }
 
 #[test]

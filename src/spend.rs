@@ -1266,13 +1266,15 @@ fn guard_label(cause: &str) -> &'static str {
     }
 }
 
-/// Show guard notices: one line in the transcript, and a marker in the footer.
+/// Show guard notices: one line in the transcript, and a marker in the footer
+/// naming the command that breaks the spend down, since the marker alone is
+/// only a word.
 pub fn notify(env: &Env, notes: Vec<String>) {
     for n in notes {
         let cause = n.trim_start_matches("Spend: ");
         env.emit(Event::Status {
             key: "spend".into(),
-            lines: vec![format!("$ {}", guard_label(cause))],
+            lines: vec![format!("$ {} · /cost", guard_label(cause))],
         });
         env.emit(Event::Info(n));
     }

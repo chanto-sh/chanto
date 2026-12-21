@@ -129,28 +129,49 @@ impl Agent {
                     Decision::Allow
                 }
                 None => {
-                    // Auto mode: consult the classifier.
-                    self.emit(Event::Busy(Some("Checking action safety…".into())));
-                    let model = env
-                        .config
-                        .classifier_model
-                        .clone()
-                        .unwrap_or_else(|| self.model());
-                    let (cp, cm) = env.resolve(&model);
-                    let rules = env.auto_mode.read().unwrap().0.clone();
-                    let d = permissions::classify(
-                        &cp,
-                        &cm,
-                        &self.intent(),
-                        &name,
-                        args,
-                        &rules,
-                        env.config.optimize.token_classifier(),
-                    )
-                    .await;
-                    self.emit(Event::Busy(None));
-                    classified_block = matches!(d, Decision::Deny(_));
-                    d
+                    // The identical action already allowed for this prompt is
+                    // not sent back through the classifier: the intent it judged
+                    // is the same, and the round-trip can only repeat itself
+                    // (or, with a non-deterministic model, flip it to a prompt).
+                    let key = (
+                        name.clone(),
+                        serde_json::to_string(args).unwrap_or_default(),
+                    );
+                    // A large payload (an MCP call carrying a file) isn't worth
+                    // keeping as a key: it re-classifies, and the cache stays small.
+                    let cacheable = key.1.len() <= 4096;
+                    if cacheable && self.classified_allows.lock().unwrap().contains(&key) {
+                        Decision::Allow
+                    } else {
+                        // Auto mode: consult the classifier.
+                        self.emit(Event::Busy(Some("Checking action safety…".into())));
+                        let model = env
+                            .config
+                            .classifier_model
+                            .clone()
+                            .unwrap_or_else(|| self.model());
+                        let (cp, cm) = env.resolve(&model);
+                        let rules = env.auto_mode.read().unwrap().0.clone();
+                        let d = permissions::classify(
+                            &cp,
+                            &cm,
+                            &self.intent(),
+                            &name,
+                            args,
+                            &rules,
+                            env.config.optimize.token_classifier(),
+                        )
+                        .await;
+                        self.emit(Event::Busy(None));
+                        classified_block = matches!(d, Decision::Deny(_));
+                        if matches!(d, Decision::Allow) && cacheable {
+                            let mut allowed = self.classified_allows.lock().unwrap();
+                            if allowed.len() < 256 {
+                                allowed.insert(key);
+                            }
+                        }
+                        d
+                    }
                 }
             },
         };
@@ -360,7 +381,19 @@ impl Agent {
                     PermissionReply::AllowAlways => {
                         self.consecutive_blocks = 0;
                         if kind == ToolKind::Edit {
-                            env.grant_accept_edits();
+                            if matches!(self.mode(), Mode::Auto | Mode::AcceptEdits) {
+                                // Those modes already allow workspace edits, so
+                                // an edit that asks is a protected or outside
+                                // path. Remember that path for this session only:
+                                // a rule that outlived it could quietly approve
+                                // editing a protected file again.
+                                let mut rules = env.rules.write().unwrap();
+                                for r in session_edit_rules(&env.cwd(), &subjects) {
+                                    rules.allow.push(Rule::parse(&r));
+                                }
+                            } else {
+                                env.grant_accept_edits();
+                            }
                         } else if name == "Computer" {
                             // Never remembered: the next action asks again.
                         } else {
@@ -458,18 +491,31 @@ impl Agent {
             _ => serde_json::to_string_pretty(args).unwrap_or_default(),
         };
         let subjects = tool.rule_subjects(args);
-        let always_label = if kind == ToolKind::Edit && self.mode() == Mode::Auto {
-            "Allow once (auto mode already allows workspace edits)".to_string()
-        } else if kind == ToolKind::Edit {
-            "Allow all edits for this session".to_string()
-        } else if name == "Computer" {
-            "Allow once (each computer action asks again)".to_string()
-        } else {
-            format!(
-                "Always allow {} in this project",
-                always_rules(&name, &subjects).join(", ")
-            )
-        };
+        let always_label =
+            if kind == ToolKind::Edit && matches!(self.mode(), Mode::Auto | Mode::AcceptEdits) {
+                let paths: Vec<&str> = subjects
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|s| !s.trim().is_empty())
+                    .collect();
+                if paths.is_empty() {
+                    "Allow once".to_string()
+                } else {
+                    format!(
+                        "Always allow edits to {} for this session",
+                        crate::util::one_line(&paths.join(", "), 60)
+                    )
+                }
+            } else if kind == ToolKind::Edit {
+                "Allow all edits for this session".to_string()
+            } else if name == "Computer" {
+                "Allow once (each computer action asks again)".to_string()
+            } else {
+                format!(
+                    "Always allow {} in this project",
+                    always_rules(&name, &subjects).join(", ")
+                )
+            };
         let proposed = if kind == ToolKind::Edit {
             crate::ide::proposed_change(&self.env.cwd(), &name, args).map(|(_, c)| c)
         } else {
@@ -506,4 +552,16 @@ pub(super) fn memory_preview(args: &Value) -> String {
         args["description"].as_str().unwrap_or(""),
         args["body"].as_str().unwrap_or("")
     )
+}
+
+/// The session-scoped allowance "Always allow" writes for an edit prompt in a
+/// mode that already allows workspace edits (auto, accept-edits): one `Edit`
+/// rule per edited path, absolute so it matches from any working directory.
+/// Kept in memory only, so the next session asks again.
+pub(super) fn session_edit_rules(cwd: &Path, subjects: &[String]) -> Vec<String> {
+    subjects
+        .iter()
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| format!("Edit(//{})", crate::util::resolve(cwd, s).display()))
+        .collect()
 }

@@ -24,6 +24,17 @@ fn picker(t: &mut TestApp) -> (String, Vec<String>, Vec<String>) {
 }
 
 #[tokio::test]
+async fn bare_rewind_with_no_checkpoints_is_left_to_the_command() {
+    // After `/clear` there are no checkpoints, but `/rewind` restores the
+    // cleared conversation: the TUI must not swallow it with an empty picker.
+    let mut t = test_app();
+    assert!(!t.open_picker("/rewind"));
+    assert!(t.sent().is_empty(), "no picker should open");
+    // `/fork` still has "Current conversation" to offer.
+    assert!(t.open_picker("/fork"));
+}
+
+#[tokio::test]
 async fn rewind_and_fork_list_checkpoints_newest_first() {
     let mut t = test_app();
     t.env

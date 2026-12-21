@@ -37,6 +37,27 @@ async fn an_idle_screen_shows_the_welcome_prompt_and_footer() {
 }
 
 #[tokio::test]
+async fn the_busy_status_names_what_esc_does_right_now() {
+    let mut t = test_app();
+    t.busy = true;
+    let s = t.screen(100, 30);
+    assert!(s.contains("esc to interrupt"), "{s}");
+    // Scrolled up, esc returns to the latest output first, and the line says so.
+    t.push(Kind::Assistant(
+        (0..60)
+            .map(|i| format!("line {i}"))
+            .collect::<Vec<_>>()
+            .join("\n"),
+    ));
+    t.scroll = 3;
+    let s = t.screen(100, 30);
+    assert!(
+        s.contains("esc to latest") && !s.contains("esc to interrupt"),
+        "{s}"
+    );
+}
+
+#[tokio::test]
 async fn the_busy_line_names_what_runs_and_what_waits() {
     let mut t = test_app();
     t.busy = true;
@@ -49,7 +70,7 @@ async fn the_busy_line_names_what_runs_and_what_waits() {
     assert!(
         s.contains("↓ 2.0k tokens")
             && s.contains("esc to interrupt")
-            && s.contains("ctrl+x ctrl+s to send"),
+            && s.contains("ctrl+enter sends now"),
         "{s}"
     );
     assert!(
@@ -204,7 +225,17 @@ async fn a_permission_dialog_replaces_the_prompt() {
     assert!(s.contains("1. Yes"), "{s}");
     assert!(s.contains("2. Yes, and don't ask again for rm"), "{s}");
     assert!(s.contains("3. No · say what to do instead (esc)"), "{s}");
+    assert!(
+        s.contains("↑/↓ or 1-3 to choose · enter to select · esc to deny"),
+        "{s}"
+    );
     assert!(!s.contains("Try \""), "the prompt is hidden");
+    // A narrow terminal gets the short hint instead of a line cut in half.
+    let mut narrow = test_app();
+    let (tx, _rx) = oneshot::channel();
+    narrow.on_msg(AppMsg::Permission(permission(None), tx));
+    let s = narrow.screen(40, 20);
+    assert!(s.contains("1-3 · enter · esc denies"), "{s}");
     // Saying no opens the feedback line.
     t.on_key(key(KeyCode::Char('n')));
     type_str(&mut t, "use trash");
@@ -313,9 +344,34 @@ async fn the_help_overlay_lists_shortcuts() {
         s.contains(" Shortcuts ") && s.contains("press any key to close"),
         "{s}"
     );
-    // Too short for all of them: says how many are hidden.
+    // The status line's symbols, so a glyph in the footer has a meaning here.
+    assert!(
+        s.contains("what the status line shows")
+            && s.contains("⎇ main")
+            && s.contains("mcp 1/2")
+            && s.contains("this session's spend"),
+        "{s}"
+    );
+    // Too short for all of them: says where you are and how to move, and the
+    // scroll offset actually moves through the list.
     let s = t.screen(100, 12);
-    assert!(s.contains("more · resize to see all"), "{s}");
+    assert!(
+        s.contains("rows 1–") && s.contains("of ") && s.contains("pgup/pgdn scrolls"),
+        "{s}"
+    );
+    t.help_scroll = 1000;
+    let s = t.screen(100, 12);
+    assert!(
+        s.contains("pgup/pgdn scrolls") && !s.contains("rows 1–"),
+        "scrolled to the end: {s}"
+    );
+    // Narrow: the footer is the short form, never a line cut mid-word.
+    t.help_scroll = 0;
+    let s = t.screen(40, 20);
+    assert!(
+        s.contains("pgup/pgdn scrolls") && !s.contains("any other key closes"),
+        "{s}"
+    );
 }
 
 #[tokio::test]
@@ -512,17 +568,21 @@ async fn the_footer_shows_mode_hints_and_session_facts() {
 async fn the_footer_shows_mcp_and_voice_state() {
     let mut t = test_app_with(
         |c| {
-            c.mcp_servers.insert(
-                "docs".into(),
-                crate::config::McpServerConfig {
-                    command: "docs".into(),
-                    ..Default::default()
-                },
-            );
+            for name in ["docs", "web"] {
+                c.mcp_servers.insert(
+                    name.into(),
+                    crate::config::McpServerConfig {
+                        command: name.into(),
+                        ..Default::default()
+                    },
+                );
+            }
         },
         false,
     );
-    assert!(t.render(120, 20).pop().unwrap().contains("mcp 0/1"));
+    // Configured, with nothing up and nothing asking for anything: no MCP tool
+    // works, so the footer stays quiet instead of advertising the gap.
+    assert!(!t.render(120, 20).pop().unwrap().contains("mcp"));
     t.voice = Voice::Transcribing(Instant::now());
     assert!(
         t.render(120, 20)
@@ -530,6 +590,18 @@ async fn the_footer_shows_mcp_and_voice_state() {
             .unwrap()
             .contains("◌ transcribing… 0:00")
     );
+}
+
+#[test]
+fn the_mcp_entry_reports_only_a_gap_someone_can_close() {
+    // Nothing configured, everything up, nothing up and nothing asking: quiet.
+    assert_eq!(draw::mcp_footer(0, 0, false), None);
+    assert_eq!(draw::mcp_footer(2, 2, false), None);
+    assert_eq!(draw::mcp_footer(0, 2, false), None);
+    // Some up but not all, or something to answer in `/mcp`.
+    assert_eq!(draw::mcp_footer(1, 2, false).as_deref(), Some("mcp 1/2"));
+    assert_eq!(draw::mcp_footer(0, 2, true).as_deref(), Some("mcp 0/2"));
+    assert_eq!(draw::mcp_footer(1, 2, true).as_deref(), Some("mcp 1/2"));
 }
 
 #[tokio::test]
@@ -604,7 +676,7 @@ async fn inline_mode_prints_settled_blocks_and_draws_the_live_tail() {
     let tail = t.reprint_after_resize(60, 2);
     assert!(tail.len() <= 2);
     t.help = true;
-    assert!(t.inline_height(80, 40) >= crate::commands::SHORTCUTS.len() as u16 + 3);
+    assert!(t.inline_height(80, 40) >= draw::help_lines(78).len() as u16 + 2);
     // Full screen: none of this applies.
     let mut full = test_app();
     assert!(full.take_settled(79).is_empty());

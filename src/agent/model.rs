@@ -231,6 +231,12 @@ impl Agent {
             }
         }
         let mut spec = req.model.clone();
+        // A model whose provider has no credentials would otherwise fall back to
+        // the default local server and fail with "can't reach localhost:11434"
+        // instead of naming the login it needs.
+        if let Some(why) = crate::detect::missing_login(&self.env.config, &spec) {
+            return Err(anyhow::anyhow!(why));
+        }
         let (mut provider, model_name) = self.env.resolve(&spec);
         let mut req = ChatRequest {
             model: model_name,

@@ -1508,9 +1508,13 @@ async fn run_print(cli: Cli) -> Result<i32> {
             // stdout is a terminal (a pipe often ends up in one: `| less -R`, logs).
             None => println!("{}", crate::util::strip_terminal_escapes(text.trim())),
         },
-        // The transcript showed the answer; the structured value is what scripts want.
+        // The transcript showed the answer; the structured value is what
+        // scripts want. A failed turn went to the transcript as a note (or
+        // nowhere): say why on stderr so a failing run is never silent.
         OutputFormat::Live => {
-            if let Some(v) = &structured_output {
+            if !ok {
+                ui::error(text.trim());
+            } else if let Some(v) = &structured_output {
                 println!("{v}");
             }
         }
@@ -1965,7 +1969,7 @@ pub async fn run() {
             Err(e) => {
                 if e.is::<onboarding::Cancelled>() {
                     eprintln!("{e}");
-                    return;
+                    std::process::exit(130);
                 }
                 ui::error(&format!("{e:#}"));
                 std::process::exit(1);
@@ -2719,7 +2723,7 @@ pub async fn run() {
             Err(e) => {
                 if e.is::<onboarding::Cancelled>() {
                     eprintln!("{e}");
-                    return;
+                    std::process::exit(130);
                 }
                 ui::error(&format!("Error: {e:#}"));
                 1
@@ -2789,7 +2793,7 @@ pub async fn run() {
             Err(e) => {
                 if e.is::<onboarding::Cancelled>() {
                     eprintln!("{e}");
-                    return;
+                    std::process::exit(130);
                 }
                 ui::error(&format!("Error: {e:#}"));
                 1
@@ -2801,7 +2805,7 @@ pub async fn run() {
             Err(e) => {
                 if e.is::<onboarding::Cancelled>() {
                     eprintln!("{e}");
-                    return;
+                    std::process::exit(130);
                 }
                 ui::error(&format!("Error: {e:#}"));
                 1
@@ -2813,7 +2817,7 @@ pub async fn run() {
             Err(e) => {
                 if e.is::<onboarding::Cancelled>() {
                     eprintln!("{e}");
-                    return;
+                    std::process::exit(130);
                 }
                 ui::error(&format!("Error: {e:#}"));
                 1

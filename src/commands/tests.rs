@@ -266,6 +266,8 @@ async fn help_lists_commands_skills_and_shortcuts() {
         "## Skills",
         "- `/tidy` — Tidy up",
         "## Shortcuts",
+        "## Status line",
+        "- `mcp 1/2` —",
     ] {
         assert!(s.contains(part), "missing {part:?} in\n{s}");
     }
