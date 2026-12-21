@@ -1483,6 +1483,10 @@ pub struct Agent {
     last_prompt_tokens: u64,
     msgs_at_last_usage: usize,
     consecutive_blocks: u32,
+    /// Actions the auto-mode classifier already allowed while judging this
+    /// prompt: `(tool, arguments)`. Asking again about the identical action
+    /// would spend a round-trip and could turn it into a prompt.
+    classified_allows: Mutex<std::collections::HashSet<(String, String)>>,
     /// `additionalContext` from the PreToolUse hook for the action being
     /// authorized; delivered with that tool's result.
     hook_context: Option<String>,
@@ -1640,6 +1644,7 @@ impl Agent {
             last_prompt_tokens: 0,
             msgs_at_last_usage: 0,
             consecutive_blocks: 0,
+            classified_allows: Mutex::new(std::collections::HashSet::new()),
             turn_mutations: 0,
             last_save: None,
             save_gen: Default::default(),

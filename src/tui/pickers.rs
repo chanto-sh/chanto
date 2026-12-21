@@ -176,6 +176,12 @@ impl App {
                     .iter()
                     .map(|c| c.prompt.clone())
                     .collect();
+                if cmd == "/rewind" && cps.is_empty() {
+                    // Nothing to list: let the command run, so a conversation
+                    // just cleared with `/clear` is restored (and otherwise it
+                    // says "Nothing to rewind." instead of an empty picker).
+                    return false;
+                }
                 let mut labels = Vec::new();
                 let mut values = Vec::new();
                 if cmd == "/fork" {

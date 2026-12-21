@@ -106,6 +106,27 @@ async fn ctrl_c_clears_then_asks_before_quitting() {
     t.cancel = Some(c.clone());
     t.on_key(ctrl('c'));
     assert!(c.is_cancelled() && !t.quit);
+    // A draft in the box doesn't stop it interrupting, and is kept to send next.
+    let mut t = test_app();
+    t.busy = true;
+    type_str(&mut t, "half a thought");
+    let c = CancellationToken::new();
+    t.cancel = Some(c.clone());
+    t.on_key(ctrl('c'));
+    assert!(c.is_cancelled() && !t.quit);
+    assert_eq!(t.input.text, "half a thought");
+}
+
+#[tokio::test]
+async fn interrupting_says_when_queued_messages_were_dropped() {
+    let mut t = test_app();
+    t.busy = true;
+    let c = CancellationToken::new();
+    t.cancel = Some(c.clone());
+    t.queue.push_back(("later".into(), vec![]));
+    t.on_key(key(KeyCode::Esc));
+    assert!(c.is_cancelled() && t.queue.is_empty());
+    assert_eq!(t.hint_text(), "Interrupted · dropped 1 queued message");
 }
 
 #[tokio::test]
@@ -161,6 +182,43 @@ async fn question_mark_opens_help_until_a_key() {
     // Mid-prompt, `?` is just text.
     type_str(&mut t, "why?");
     assert_eq!(t.input.text, "why?");
+}
+
+#[tokio::test]
+async fn the_help_overlay_scrolls_before_a_key_closes_it() {
+    let mut t = test_app();
+    t.on_key(key(KeyCode::Char('?')));
+    assert!(t.help && t.help_scroll == 0);
+    t.on_key(key(KeyCode::PageDown));
+    assert!(
+        t.help && t.help_scroll == 10,
+        "pgdn scrolls ten rows instead of closing"
+    );
+    t.on_key(key(KeyCode::Down));
+    assert_eq!(t.help_scroll, 11);
+    t.on_key(key(KeyCode::Up));
+    assert_eq!(t.help_scroll, 10);
+    t.on_key(key(KeyCode::Char('j')));
+    assert_eq!(t.help_scroll, 11);
+    t.on_key(key(KeyCode::Char('k')));
+    assert_eq!(t.help_scroll, 10);
+    t.on_key(key(KeyCode::PageUp));
+    assert_eq!(t.help_scroll, 0, "page up stops at the top");
+    // Scrolling far past the end is clamped when drawn, so coming back up
+    // takes one press per row, not a press per overshot row.
+    for _ in 0..50 {
+        t.on_key(key(KeyCode::PageDown));
+    }
+    let _ = t.screen(80, 24);
+    let total = super::draw::help_lines(78).len();
+    assert_eq!(t.help_scroll, total - 21, "clamped to the last page");
+    t.on_key(key(KeyCode::Up));
+    assert_eq!(t.help_scroll, total - 22);
+    t.on_key(key(KeyCode::Char('x')));
+    assert!(!t.help, "any other key closes it");
+    // Opening it again starts at the top.
+    t.on_key(key(KeyCode::Char('?')));
+    assert!(t.help && t.help_scroll == 0);
 }
 
 #[tokio::test]
@@ -233,10 +291,28 @@ async fn esc_closes_the_nearest_thing_first() {
     t.cancel = Some(c.clone());
     t.on_key(key(KeyCode::Esc));
     assert!(c.is_cancelled());
-    // At rest, a double esc opens the rewind picker.
+    // At rest with nothing to rewind, a double esc says so instead of opening
+    // an empty picker.
     t.busy = false;
     t.on_key(key(KeyCode::Esc));
     assert!(t.esc_at.is_some());
+    t.on_key(key(KeyCode::Esc));
+    assert_eq!(t.hint_text(), "Nothing to rewind");
+    assert!(!t.sent().iter().any(|m| matches!(m, AppMsg::Picker { .. })));
+    // With a checkpoint, the rewind picker opens as before.
+    t.env
+        .checkpoints
+        .lock()
+        .unwrap()
+        .push(crate::agent::Checkpoint {
+            id: String::new(),
+            timestamp: String::new(),
+            tree: None,
+            msg_index: 1,
+            prompt: "first".into(),
+            files: Default::default(),
+        });
+    t.on_key(key(KeyCode::Esc));
     t.on_key(key(KeyCode::Esc));
     assert!(
         t.sent()
@@ -514,6 +590,22 @@ async fn permission_keys_answer_the_prompt() {
 
 #[tokio::test]
 async fn saying_no_can_carry_feedback() {
+    // The highlight moves to option 3 while the reason is typed.
+    let mut t = test_app();
+    let (tx, _rx) = oneshot::channel();
+    t.on_msg(AppMsg::Permission(permission(None), tx));
+    t.on_key(key(KeyCode::Char('n')));
+    assert!(
+        matches!(
+            t.dialog,
+            Some(Dialog::Permission {
+                sel: 2,
+                feedback: Some(_),
+                ..
+            })
+        ),
+        "the highlight follows the choice into the feedback box"
+    );
     let mut keys = vec![key(KeyCode::Char('n'))];
     keys.extend("use mv".chars().map(|c| key(KeyCode::Char(c))));
     keys.extend([

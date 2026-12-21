@@ -77,8 +77,11 @@ impl Tool for Memory {
         Ok(ToolOutput::ok(format!(
             "{verb} memory: {name}; undo with /memory undo {scope}"
         ))
-        .display(format!(
-            "\x1b[2m{verb} {scope} memory: {name}{detail}\x1b[0m"
-        )))
+        // No styling of its own: both frontends dim a tool's summary already,
+        // and an SGR 2 here would dim it twice in the TUI.
+        .display(format!("{verb} {scope} memory: {name}{detail}")))
     }
 }
+
+#[cfg(test)]
+mod tests;

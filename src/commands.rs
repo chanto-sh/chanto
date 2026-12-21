@@ -564,7 +564,7 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
         "send now, cutting the current turn short",
     ),
     (
-        "↑ (empty prompt, while working)",
+        "↑ (while working)",
         "edit messages the model hasn't received yet",
     ),
     (
@@ -581,12 +581,77 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ),
 ];
 
-/// The `## Shortcuts` block for `/help`, built from [`SHORTCUTS`].
+/// What the status line's glyphs and bare words mean, for the `?` overlay and
+/// `/help`: a symbol on its own can't say whether it is a branch, a price or a
+/// guard notice.
+pub const LEGEND: &[(&str, &str)] = &[
+    (
+        "⎇ main",
+        "the branch, or the branch's pull request when `gh` knows one",
+    ),
+    (
+        "$0.1234",
+        "this session's spend (`+` after it: some calls had no known price, so it's a lower bound)",
+    ),
+    (
+        "$ context · /cost",
+        "a spend guard noticed something that multiplies cost; `/cost` breaks it down",
+    ),
+    (
+        "5% ctx",
+        "how much of the model's context window the conversation uses",
+    ),
+    (
+        "mcp 1/2",
+        "MCP servers connected out of configured; amber when one needs `/mcp`",
+    ),
+    ("↻ next 14:05", "when the `/loop` runs again"),
+    (
+        "⚠ 5h 10% left",
+        "a plan's usage window and what is left of it (resets noted after it)",
+    ),
+    (
+        "awake",
+        "sleep is being prevented: a background job or `keep_awake`",
+    ),
+    (
+        "⧗ queued:",
+        "messages the model hasn't reached yet (enter on an empty line sends now)",
+    ),
+    (
+        "◇/✻/◰ …",
+        "the turn's state and what it is doing; `esc` interrupts, `?` opens this list",
+    ),
+    (
+        "▸ auto mode",
+        "workspace edits and read-only commands run; other actions go to a safety classifier and risky ones ask",
+    ),
+    (
+        "✎ accept edits",
+        "workspace edits run without asking; other tools ask",
+    ),
+    (
+        "▹ plan mode",
+        "read-only: the model plans and asks before changing anything",
+    ),
+    (
+        "⊘ bypass permissions",
+        "everything runs without asking (only when chosen explicitly)",
+    ),
+];
+
+/// The `## Shortcuts` block for `/help`, built from [`SHORTCUTS`], and the
+/// status line's symbols after it.
 pub fn shortcuts_markdown() -> String {
-    SHORTCUTS
+    let mut s: String = SHORTCUTS
         .iter()
         .map(|(k, d)| format!("- `{k}` — {d}\n"))
-        .collect()
+        .collect();
+    s.push_str("\n## Status line\n\n");
+    for (k, d) in LEGEND {
+        s.push_str(&format!("- `{k}` — {d}\n"));
+    }
+    s
 }
 
 pub fn completions(agent: &Agent) -> Vec<(String, String)> {

@@ -88,6 +88,26 @@ impl Agent {
         ))
     }
 
+    /// The model's own meter, from what this turn knows: how much of the
+    /// window it is using and, when a budget is set, how much of it is gone.
+    /// The user's footer has shown both for a while; the model that decides
+    /// what to read next needs them too, before compaction takes the decision
+    /// away.
+    pub(super) fn meter(&self) -> Option<String> {
+        if self.depth > 0 {
+            return None;
+        }
+        let window = self.window_of(&self.request_model());
+        let budget = self
+            .env
+            .accounting
+            .budgets()
+            .into_iter()
+            .filter(|(_, _, limit)| *limit > 0.0)
+            .max_by(|a, b| (a.1 / a.2).total_cmp(&(b.1 / b.2)));
+        meter_line(self.context_used(), window, budget)
+    }
+
     /// Build this turn's user message: the prompt plus the context the model
     /// needs (reminders, memory, hooks) and a checkpoint for `/rewind`, merged
     /// into a waiting user message so strict chat templates keep alternating.
@@ -98,6 +118,10 @@ impl Agent {
     ) -> Result<Option<TurnEnd>> {
         crate::util::timing("run_turn start");
         self.turn_evidence.clear();
+        // A new prompt can change what the user allows (a correction, a stop,
+        // a new task), so auto mode asks the classifier about the same action
+        // again rather than reusing the previous prompt's verdict.
+        self.classified_allows.lock().unwrap().clear();
         // A fallback model serves one turn; each turn tries the session's model first.
         self.turn_fallback = None;
         // Adaptive effort starts each turn at the provider's default again.
@@ -252,6 +276,9 @@ impl Agent {
                 }
             }
             extra.extend(crate::ide::turn_context(&self.env).await);
+            if let Some(meter) = self.meter() {
+                extra.push(meter);
+            }
             for ctx in extra {
                 content.push_str(&format!("\n\n<system-reminder>\n{ctx}\n</system-reminder>"));
             }
@@ -1462,4 +1489,40 @@ impl Agent {
         }
         true
     }
+}
+
+/// The line the model reads about its own budget: the window once it is half
+/// spent, and a set spend budget once four fifths are gone. Nothing at all
+/// while there is plenty of room, so it costs a turn nothing to ignore.
+pub(super) fn meter_line(
+    used: u64,
+    window: u64,
+    budget: Option<(&'static str, f64, f64)>,
+) -> Option<String> {
+    let mut parts: Vec<String> = Vec::new();
+    if window > 0 && used > 0 {
+        let pct = used * 100 / window;
+        if pct >= 50 {
+            parts.push(format!(
+                "{pct}% of the context window is in use (~{} of {window} tokens)",
+                crate::util::short_num(used)
+            ));
+        }
+    }
+    if let Some((name, spent, limit)) = budget
+        && spent / limit >= 0.8
+    {
+        parts.push(format!(
+            "{} of the {name} budget of {} is spent",
+            crate::util::usd(spent),
+            crate::util::usd(limit)
+        ));
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "Your own meter: {}. Keep what the rest of the task needs out of the window while it lasts — summarise to a file rather than re-reading, finish what you can, and say what is left if you run out (the oldest tool output is compacted away without asking when it fills).",
+        parts.join("; ")
+    ))
 }

@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## v0.1.30 (December 20, 2026)
+
+- **Security:** Shell commands whose heredoc body names a protected secret file now need approval again, just like commands on the command line. Upgrade.
+- **Auto mode:** read-only `sed -n` line-range prints and git plumbing (`merge-base`, `rev-list`, `cat-file`, `for-each-ref`, `show-ref`, `ls-tree`, `diff-tree` and similar) no longer reach the model classifier.
+- **Artifacts:** a new `Artifact` tool lets the model show you a self-contained HTML page — a chart, a diagram, a report or a small interactive app — in the web UI's preview pane, and in a run's viewer. The page renders in a sandboxed frame with no network access, so it carries its CSS, scripts and data inline.
+- **Auto mode:** fewer prompts. An action the classifier already allowed for the current prompt is not sent to it again (the same `cargo test` twice no longer costs two classifier calls or risks flipping into a prompt); "Always allow" on an edit prompt in auto or accept-edits mode now remembers that path for the session instead of doing nothing; and the permission dialog shows its keys under the options while the highlight moves to "No" when you type a reason.
+- **Status line:** the session cost reads `$0.0271+` rather than `$0.0271?` when some calls had no known price, so it says "at least this much" instead of asking a question. A spend-guard marker now names the command that explains it (`$ context · /cost`), and `mcp 0/2` stays out of the footer while no server is up and none needs anything, since no MCP tool can work in that state.
+- **The model's meter:** on a new prompt, once half the context window is in use (or four fifths of a set spend budget is gone), the model is told how much of both is left, in the same `<system-reminder>` the rest of the per-turn context uses. It can then summarise to a file or finish up instead of being compacted without warning. Below those thresholds nothing is added.
+- **Shortcuts overlay:** `?` now ends with a legend of the status line's symbols — what `⎇`, `$0.0271+`, `$ context · /cost`, `5% ctx`, `mcp 1/2`, `↻ next 14:05`, `⚠ 5h 10% left`, `awake` and `⧗ queued:` mean — and its descriptions wrap under the key instead of being cut at the panel's edge (on a narrow terminal the description moves below the key).
+- **Status line:** at a narrow width the spinner's detail (`1m 5s · esc to interrupt · ctrl+enter sends now`) no longer ends in half a word. Whole parts drop instead, keeping the way out (`1m 5s · esc`), and the elapsed time is shortened only after that.
+- **Prompt:** while a turn runs, the empty prompt says `Type a message…` and nothing more. The keys it used to repeat (`ctrl+enter sends now`, `enter waits for its next step`) are on the status line directly above it and in `?`.
+- **TUI fixes:** `/rewind` (and `esc esc`) after `/clear` in the TUI now restores the conversation you cleared instead of opening an empty picker; the `?` shortcuts overlay scrolls with ↑/↓ and pgup/pgdn and shows "rows a–b of n" instead of cutting the list; search pickers say "type to search" rather than claiming 1–9 picks options; and the key hint under a permission or question dialog uses a short form on narrow terminals instead of being clipped mid-word.
+- **Print mode:** `-p --verbose` prints a failed turn's error to stderr instead of exiting 1 silently; cancelling setup exits 130 instead of 0; a model whose provider has no credentials names the login it needs (`chanto login groq`) instead of falling back to the local server at `localhost:11434`.
+- **`--plain`:** permission prompts wrap the command or diff instead of truncating it at 100 columns.
+- **Interrupting and modes:** Ctrl+C stops a running turn even when there is a draft in the prompt (the draft stays); interrupting says when queued messages were dropped; the busy line names what `esc` does right now (`esc to latest` when scrolled up, `esc to main` in a subagent view); a message typed mid-turn says it reaches the model at its next step; and the `?` overlay explains what each permission mode does.
+- **Tool summaries:** a saved memory's summary is readable again. It dimmed itself twice, reading at about a third of the contrast of the tools around it.
+
 ## v0.1.29 (December 7, 2026)
 
 - **`chanto providers` lists your own providers.** Providers defined under

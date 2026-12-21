@@ -221,6 +221,7 @@ impl App {
             screen_links: Vec::new(),
             open_link: None,
             help: false,
+            help_scroll: 0,
             scroll: 0,
             scroll_anchor: None,
             busy: false,

@@ -88,7 +88,7 @@ impl App {
                     Dialog::Permission { req, .. } => (
                         permission_title_body(&req.label, &req.tool, &req.detail).1,
                         req.reason.as_deref().filter(|r| !r.is_empty()),
-                        3 + 4 + proceed_rows(true, req.proposed.is_some(), width).len(),
+                        3 + 5 + proceed_rows(true, req.proposed.is_some(), width).len(),
                     ),
                     Dialog::Question {
                         q,
@@ -326,7 +326,7 @@ impl App {
             .as_ref()
             .map_or(0, |p| p.items.len().min(10) as u16);
         let help = if self.help {
-            crate::commands::SHORTCUTS.len() as u16 + 3
+            help_lines(w.saturating_sub(2) as usize).len() as u16 + 2
         } else {
             0
         };
@@ -825,24 +825,54 @@ impl App {
             let toks = self.stream_chars / 4;
             // The quiet view shows no tool blocks, so the status line names
             // the running tool and counts the calls so far.
-            let verb = match &self.current_tool {
+            let mut verb = match &self.current_tool {
                 Some(tool) if self.quiet && !waiting => crate::util::one_line(tool, 60),
                 _ => verb,
             };
-            let mut detail = format!(" ({}", crate::util::duration(el.as_secs()));
+            // Whole parts that fit, never a word cut in half at the edge of a
+            // narrow terminal. The way out is worth more than the counters, so
+            // the escape hints come before the token count, and a verb too long
+            // for what's left is shortened first.
+            let width = area.width as usize;
+            verb = crate::util::one_line(&verb, width.saturating_sub(16).max(8));
+            let head = format!(" {frame} {verb}…");
+            // The space, "(" and ")" around the detail take their own cells.
+            let room =
+                width.saturating_sub(unicode_width::UnicodeWidthStr::width(head.as_str()) + 3);
+            // What esc does right now: interrupt, or first step out of a scrolled
+            // transcript / a subagent view.
+            let esc_hint = if self.scroll > 0 {
+                "esc to latest"
+            } else if self.viewing.is_some() {
+                "esc to main"
+            } else {
+                "esc to interrupt"
+            };
+            let mut parts = vec![crate::util::duration(el.as_secs())];
             if self.quiet && self.turn_tools > 0 {
-                detail.push_str(&format!(
-                    " · {}",
-                    crate::util::plural(self.turn_tools, "tool call")
-                ));
+                parts.push(crate::util::plural(self.turn_tools, "tool call"));
             }
+            parts.push(esc_hint.into());
+            parts.push("ctrl+enter sends now".into());
             if toks > 0 {
-                detail.push_str(&format!(
-                    " · ↓ {} tokens",
-                    crate::util::short_num(toks as u64)
-                ));
+                parts.push(format!("↓ {} tokens", crate::util::short_num(toks as u64)));
             }
-            detail.push_str(" · esc to interrupt · ctrl+x ctrl+s to send)");
+            let refs: Vec<&str> = parts.iter().map(String::as_str).collect();
+            let mut shown = fit_parts(&refs, room);
+            if !shown.contains("esc") {
+                // Too narrow for all of it: keep the time and the way out, or
+                // failing that just the way out.
+                let short = fit_parts(&[&parts[0], "esc"], room);
+                let hints = fit_parts(&[esc_hint, "ctrl+enter sends now"], room);
+                shown = if short.contains("esc") {
+                    short
+                } else if hints.contains("esc") {
+                    hints
+                } else {
+                    shown
+                };
+            }
+            let detail = format!(" ({shown})");
             lines.push(Line::from({
                 let mut spans = vec![Span::styled(
                     format!(" {frame} "),
@@ -864,8 +894,14 @@ impl App {
             } else {
                 ""
             };
+            let hint = if hint.len() + 12 < area.width as usize {
+                hint
+            } else {
+                ""
+            };
+            let room = (area.width as usize).saturating_sub(11 + hint.len()).max(8);
             lines.push(Line::from(Span::styled(
-                format!(" ⧗ queued: {}{hint}", crate::util::one_line(&q.0, 80)),
+                format!(" ⧗ queued: {}{hint}", crate::util::one_line(&q.0, room)),
                 Style::default().fg(pal().dim),
             )));
         }
@@ -929,13 +965,10 @@ impl App {
                 Some((kind, id, false)) => format!(
                     "{kind} ({id}) runs in the foreground and can't take messages · esc returns to main"
                 ),
-                None if self.busy => {
-                    // While a turn runs these are the ways to get a message in;
-                    // the status bar repeats send-now once text replaces this
-                    // placeholder.
-                    "Type a message… · ctrl+x ctrl+s sends now · enter waits for its next step"
-                        .to_string()
-                }
+                // The status line right above already says "ctrl+enter sends
+                // now", and the first message typed gets a `⧗ queued:` row that
+                // says when it runs. The placeholder only invites typing.
+                None if self.busy => "Type a message…".to_string(),
                 None if self
                     .blocks
                     .iter()
@@ -1174,9 +1207,11 @@ impl App {
         let option_lines = option_rows(&options, sel, inner.width as usize);
         // A spacer between the body and the choices; permissions ask there.
         let question = proceed_rows(permission, editable, inner.width as usize);
+        // A permission's keys sit under its options; the question dialog counts
+        // its own hint row below.
         let opt_h = option_lines.len() as u16
             + question.len() as u16
-            + u16::from(permission)
+            + 2 * u16::from(permission)
             + u16::from(typing.is_some())
             + u16::from(matches!(d, Dialog::Question { .. }));
         let body_h = inner.height.saturating_sub(opt_h);
@@ -1231,16 +1266,59 @@ impl App {
         let mut lines = question;
         lines.extend(option_lines);
         // The keys, so the numbered options and the free-text path are obvious.
-        if let Dialog::Question { free_text, .. } = d {
-            let hint = if typing.is_some() {
-                "  type an answer · enter to send · esc to cancel"
-            } else if *free_text {
-                "  ↑/↓ and enter, or type an answer · 1-9 pick · esc cancel"
+        // A narrow dialog gets the short form rather than a line cut mid-word.
+        let fit_hint = |long: &'static str, short: &'static str| -> &'static str {
+            if unicode_width::UnicodeWidthStr::width(long) <= inner.width as usize {
+                long
             } else {
-                "  ↑/↓ or 1-9 to choose · enter to select · esc to cancel"
+                short
+            }
+        };
+        if let Dialog::Question {
+            free_text, search, ..
+        } = d
+        {
+            let text = if typing.is_some() {
+                fit_hint(
+                    "  type an answer · enter to send · esc to cancel",
+                    "  enter sends · esc cancels",
+                )
+            } else if search.is_some() {
+                // Digits type into the search here, so they can't pick options.
+                fit_hint(
+                    "  type to search · ↑/↓ to choose · enter to select · esc to cancel",
+                    "  type to search · enter picks",
+                )
+            } else if *free_text {
+                fit_hint(
+                    "  ↑/↓ and enter, or type an answer · 1-9 pick · esc cancel",
+                    "  ↑/↓ or type · 1-9 · esc",
+                )
+            } else {
+                fit_hint(
+                    "  ↑/↓ or 1-9 to choose · enter to select · esc to cancel",
+                    "  ↑/↓ or 1-9 · enter · esc",
+                )
             };
             lines.push(Line::from(Span::styled(
-                hint,
+                text,
+                Style::default().fg(pal().dim),
+            )));
+        }
+        if permission {
+            let text = if typing.is_some() {
+                fit_hint(
+                    "  type what to do instead · enter to send · esc to cancel",
+                    "  enter sends · esc cancels",
+                )
+            } else {
+                fit_hint(
+                    "  ↑/↓ or 1-3 to choose · enter to select · esc to deny",
+                    "  1-3 · enter · esc denies",
+                )
+            };
+            lines.push(Line::from(Span::styled(
+                text,
                 Style::default().fg(pal().dim),
             )));
         }
@@ -1270,15 +1348,13 @@ impl App {
 
     /// The `?` shortcuts overlay: a centered panel built from the same list
     /// `/help` prints, so the two never disagree.
-    pub(super) fn draw_help(&self, f: &mut Frame, area: Rect) {
-        let key_w = crate::commands::SHORTCUTS
-            .iter()
-            .map(|(k, _)| unicode_width::UnicodeWidthStr::width(*k))
-            .max()
-            .unwrap_or(0);
+    pub(super) fn draw_help(&mut self, f: &mut Frame, area: Rect) {
         // The full width: a centered panel left strips of transcript showing
         // at its sides, which read as stray glyphs.
-        let h = (crate::commands::SHORTCUTS.len() as u16 + 3).min(area.height);
+        let inner_w = area.width.saturating_sub(2) as usize;
+        let lines = help_lines(inner_w);
+        // One row for the close hint, or for the count of what doesn't fit.
+        let h = (lines.len() as u16 + 3).min(area.height);
         let rect = Rect {
             x: area.x,
             y: area.y + area.height.saturating_sub(h) / 2,
@@ -1291,40 +1367,43 @@ impl App {
                 .fg(pal().accent)
                 .add_modifier(Modifier::BOLD),
         ));
-        let mut lines: Vec<Line> = crate::commands::SHORTCUTS
-            .iter()
-            .map(|(k, d)| {
-                Line::from(vec![
-                    Span::styled(format!(" {k:<key_w$}  "), Style::default().fg(pal().accent)),
-                    Span::styled(*d, Style::default().fg(pal().dim)),
-                ])
-            })
-            .collect();
         f.render_widget(Clear, rect);
         let inner = block.inner(rect);
-        // On a short terminal the list may not fit; say how many rows are hidden
-        // rather than silently dropping the rest.
+        // The list is longer than most terminals: the last row is a footer
+        // (where you are, and how to scroll) and the rows above it scroll.
+        let total = lines.len();
         let rows = inner.height as usize;
-        if lines.len() + 1 > rows && rows > 0 {
-            let shown = rows.saturating_sub(1);
-            let hidden = lines.len().saturating_sub(shown);
-            lines.truncate(shown);
-            lines.push(Line::from(Span::styled(
-                format!(" …{hidden} more · resize to see all"),
-                Style::default()
-                    .fg(pal().dim)
-                    .add_modifier(Modifier::ITALIC),
-            )));
-        } else {
-            lines.push(Line::from(Span::styled(
-                " press any key to close",
+        let body = rows.saturating_sub(1);
+        let max_scroll = total.saturating_sub(body);
+        // Clamp the stored offset too, so scrolling past the end and back up
+        // doesn't need a press for every overshot row.
+        self.help_scroll = self.help_scroll.min(max_scroll);
+        let scroll = self.help_scroll;
+        let mut shown: Vec<Line> = lines.into_iter().skip(scroll).take(body).collect();
+        if rows > 0 {
+            let last = (scroll + body.max(1)).min(total);
+            let hint = if max_scroll == 0 {
+                " press any key to close".to_string()
+            } else {
+                let long = format!(
+                    " rows {}–{last} of {total} · ↑/↓ or pgup/pgdn scrolls · any other key closes",
+                    scroll + 1
+                );
+                if unicode_width::UnicodeWidthStr::width(long.as_str()) <= inner.width as usize {
+                    long
+                } else {
+                    format!(" {}–{last}/{total} · pgup/pgdn scrolls", scroll + 1)
+                }
+            };
+            shown.push(Line::from(Span::styled(
+                hint,
                 Style::default()
                     .fg(pal().dim)
                     .add_modifier(Modifier::ITALIC),
             )));
         }
         f.render_widget(block, rect);
-        f.render_widget(Paragraph::new(lines), inner);
+        f.render_widget(Paragraph::new(shown), inner);
     }
 
     pub(super) fn draw_footer(&mut self, f: &mut Frame, area: Rect) {
@@ -1453,9 +1532,9 @@ impl App {
         // MCP servers at a glance: connected out of configured, amber when one
         // failed or needs sign-in. `/mcp` opens the full list.
         let (mcp_ok, mcp_total, mcp_attention) = crate::commands::mcp_summary(&self.env);
-        if mcp_total > 0 && (mcp_attention || mcp_ok < mcp_total) {
+        if let Some(label) = mcp_footer(mcp_ok, mcp_total, mcp_attention) {
             right.push((
-                format!("mcp {mcp_ok}/{mcp_total}"),
+                label,
                 Style::default().fg(if mcp_attention { warn() } else { pal().dim }),
                 5,
             ));
@@ -1592,4 +1671,64 @@ impl App {
         self.record_row(area.y, ra.x, &right_text);
         f.render_widget(Paragraph::new(Line::from(spans)), ra);
     }
+}
+
+/// The footer's MCP entry, when it earns the space: connected out of
+/// configured, while some work but not all, or when a server failed or wants
+/// a login. Nothing shows when none is up and none needs anything (no MCP
+/// tool can work then) or when they all are.
+pub(super) fn mcp_footer(ok: usize, total: usize, attention: bool) -> Option<String> {
+    if total == 0 || (ok == total && !attention) || (ok == 0 && !attention) {
+        return None;
+    }
+    Some(format!("mcp {ok}/{total}"))
+}
+
+/// The `?` overlay's rows at `width` columns: every key with its description,
+/// wrapped under the key rather than cut at the panel's edge, then the status
+/// line's symbols. A glyph in the footer means nothing on its own, and that is
+/// where a new user first meets one.
+pub(super) fn help_lines(width: usize) -> Vec<Line<'static>> {
+    let key_w = crate::commands::SHORTCUTS
+        .iter()
+        .chain(crate::commands::LEGEND)
+        .map(|(k, _)| unicode_width::UnicodeWidthStr::width(*k))
+        .max()
+        .unwrap_or(0);
+    // A narrow panel can't hold the aligned column and a readable description
+    // beside it, so the description goes under the key instead.
+    let beside = width >= key_w + 24;
+    let mut out: Vec<Line<'static>> = Vec::new();
+    let push = |k: &'static str, d: &'static str, out: &mut Vec<Line<'static>>| {
+        if !beside {
+            out.push(Line::from(Span::styled(
+                format!(" {k}"),
+                Style::default().fg(pal().accent),
+            )));
+            let line = Line::from(vec![
+                Span::raw("    "),
+                Span::styled(d, Style::default().fg(pal().dim)),
+            ]);
+            out.extend(markdown::wrap(&line, width, 4));
+            return;
+        }
+        let line = Line::from(vec![
+            Span::styled(format!(" {k:<key_w$}  "), Style::default().fg(pal().accent)),
+            Span::styled(d, Style::default().fg(pal().dim)),
+        ]);
+        out.extend(markdown::wrap(&line, width, key_w + 3));
+    };
+    for (k, d) in crate::commands::SHORTCUTS {
+        push(k, d, &mut out);
+    }
+    out.push(Line::from(Span::styled(
+        " what the status line shows",
+        Style::default()
+            .fg(pal().dim)
+            .add_modifier(Modifier::ITALIC),
+    )));
+    for (k, d) in crate::commands::LEGEND {
+        push(k, d, &mut out);
+    }
+    out
 }

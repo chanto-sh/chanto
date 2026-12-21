@@ -147,15 +147,14 @@ enum FrameStyle {
     Solid,
 }
 
-/// A framed box in the given style and colour.
 /// The session's cost for the status line: the amount once there is one, with
-/// `?` when some calls had no known price, and nothing while it's free (local
-/// models, plan logins), which `/cost` still reports.
+/// `+` when some calls had no known price (so it's a lower bound), and nothing
+/// while it's free (local models, plan logins), which `/cost` still reports.
 fn cost_label(total: f64, unknown: bool) -> Option<String> {
     match (total > 0.0, unknown) {
         (true, false) => Some(crate::util::usd(total)),
-        (true, true) => Some(format!("{}?", crate::util::usd(total))),
-        (false, true) => Some("$?".into()),
+        (true, true) => Some(format!("{}+", crate::util::usd(total))),
+        (false, true) => Some("$0+".into()),
         (false, false) => None,
     }
 }
@@ -978,8 +977,10 @@ struct App {
     /// The transcript block a plain click expanded or collapsed, so the next
     /// press of a rapid run can undo it before selecting a word instead.
     click_toggle: Option<usize>,
-    /// The `?` shortcuts overlay is open.
+    /// The `?` shortcuts overlay is open, and how many rows it is scrolled
+    /// down (the list is longer than most terminals).
     help: bool,
+    help_scroll: usize,
     /// Plain text of every row drawn in the last frame, by absolute screen row,
     /// with the column the row's text starts at. Rebuilt each frame so a copy
     /// reads whole rows and the selection highlight can be painted over every
@@ -2140,6 +2141,13 @@ impl App {
                 self.steered
                     .push((t.clone(), std::mem::take(&mut self.images)));
                 self.env.inbox.lock().unwrap().push(Queued::new(with_paths));
+                // The block above looks delivered; say when it actually reaches
+                // the model (and that ↑ takes it back).
+                self.hint = Some((
+                    "Queued — the model gets it at its next step (↑ on an empty prompt pulls it back)"
+                        .into(),
+                    Instant::now(),
+                ));
             }
             return;
         }
@@ -2442,7 +2450,19 @@ impl App {
         if let Some(c) = &self.cancel {
             c.cancel();
         }
+        // Queued messages go with the interruption; say so instead of dropping
+        // them silently.
+        let dropped = self.queue.len();
         self.queue.clear();
+        if dropped > 0 {
+            self.hint = Some((
+                format!(
+                    "Interrupted · dropped {}",
+                    crate::util::plural(dropped, "queued message")
+                ),
+                Instant::now(),
+            ));
+        }
     }
 
     /// Submit the prompt with `how` deciding what happens while a turn runs;

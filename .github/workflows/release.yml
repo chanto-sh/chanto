@@ -34,7 +34,7 @@ jobs:
       # The licenses of every crate in the binary, which MIT, BSD and Apache-2.0
       # ask to travel with it. Every archive, the npm packages and the container
       # image carry this file next to LICENSE and NOTICE.
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable zizmor: ignore[ref-version-mismatch] upstream publishes no version tags
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable zizmor: ignore[ref-version-mismatch] upstream publishes no version tags
         with:
           toolchain: ${{ env.RELEASE_RUST_VERSION }}
       - name: Third-party licenses
@@ -76,7 +76,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable zizmor: ignore[ref-version-mismatch] upstream publishes no version tags
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable zizmor: ignore[ref-version-mismatch] upstream publishes no version tags
         with:
           toolchain: ${{ env.RELEASE_RUST_VERSION }}
           targets: ${{ matrix.target }}
@@ -180,7 +180,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable zizmor: ignore[ref-version-mismatch] upstream publishes no version tags
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable zizmor: ignore[ref-version-mismatch] upstream publishes no version tags
         with:
           toolchain: ${{ env.RELEASE_RUST_VERSION }}
           targets: wasm32-unknown-unknown
@@ -442,7 +442,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable zizmor: ignore[ref-version-mismatch] upstream publishes no version tags
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable zizmor: ignore[ref-version-mismatch] upstream publishes no version tags
         with:
           toolchain: ${{ env.RELEASE_RUST_VERSION }}
       - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6

@@ -11,8 +11,7 @@ expression: snapshot(buffer)
 
 
 
-
- ◇ Waiting for you… (1m 5s · esc to inte
+ ◇ Waiting for you… (1m 5s · esc)
 
  Bash ──────────────────────────────────
  rm -rf build
@@ -21,6 +20,7 @@ expression: snapshot(buffer)
     2. Yes, and don't ask again for rm
     3. No · say what to do instead
        (esc)
+   1-3 · enter · esc denies
 
 ────────────────────────────────────────
  ? keys          ⎇ main · mock · 0% ctx
@@ -35,31 +35,34 @@ row 03 cols 000..040: Style::new().fg(Color::Reset).bg(Color::Reset).underline_c
 row 04 cols 000..040: Style::new().fg(Color::Reset).bg(Color::Reset).underline_color(Color::Reset)
 row 05 cols 000..040: Style::new().fg(Color::Reset).bg(Color::Reset).underline_color(Color::Reset)
 row 06 cols 000..040: Style::new().fg(Color::Reset).bg(Color::Reset).underline_color(Color::Reset)
-row 07 cols 000..040: Style::new().fg(Color::Reset).bg(Color::Reset).underline_color(Color::Reset)
-row 08 cols 000..006: Style::new().fg(Color::Rgb(52, 211, 153)).bg(Color::Reset).underline_color(Color::Reset)
-row 08 cols 006..007: Style::new().fg(Color::Rgb(57, 212, 156)).bg(Color::Reset).underline_color(Color::Reset)
-row 08 cols 007..008: Style::new().fg(Color::Rgb(82, 217, 168)).bg(Color::Reset).underline_color(Color::Reset)
-row 08 cols 008..009: Style::new().fg(Color::Rgb(127, 227, 191)).bg(Color::Reset).underline_color(Color::Reset)
-row 08 cols 009..010: Style::new().fg(Color::Rgb(192, 241, 223)).bg(Color::Reset).underline_color(Color::Reset)
-row 08 cols 010..011: Style::new().fg(Color::Rgb(162, 235, 208)).bg(Color::Reset).underline_color(Color::Reset)
-row 08 cols 011..012: Style::new().fg(Color::Rgb(105, 222, 180)).bg(Color::Reset).underline_color(Color::Reset)
-row 08 cols 012..013: Style::new().fg(Color::Rgb(69, 215, 161)).bg(Color::Reset).underline_color(Color::Reset)
-row 08 cols 013..014: Style::new().fg(Color::Rgb(53, 211, 153)).bg(Color::Reset).underline_color(Color::Reset)
-row 08 cols 014..019: Style::new().fg(Color::Rgb(52, 211, 153)).bg(Color::Reset).underline_color(Color::Reset)
-row 08 cols 019..040: Style::new().fg(Color::Rgb(160, 160, 160)).bg(Color::Reset).underline_color(Color::Reset)
-row 09 cols 000..040: Style::new().fg(Color::Reset).bg(Color::Reset).underline_color(Color::Reset)
-row 10 cols 000..006: Style::new().yellow().bg(Color::Reset).underline_color(Color::Reset).bold()
-row 10 cols 006..040: Style::new().yellow().bg(Color::Reset).underline_color(Color::Reset)
-row 11 cols 000..040: Style::new().fg(Color::Reset).bg(Color::Reset).underline_color(Color::Reset)
+row 07 cols 000..006: Style::new().fg(Color::Rgb(52, 211, 153)).bg(Color::Reset).underline_color(Color::Reset)
+row 07 cols 006..007: Style::new().fg(Color::Rgb(57, 212, 156)).bg(Color::Reset).underline_color(Color::Reset)
+row 07 cols 007..008: Style::new().fg(Color::Rgb(82, 217, 168)).bg(Color::Reset).underline_color(Color::Reset)
+row 07 cols 008..009: Style::new().fg(Color::Rgb(127, 227, 191)).bg(Color::Reset).underline_color(Color::Reset)
+row 07 cols 009..010: Style::new().fg(Color::Rgb(192, 241, 223)).bg(Color::Reset).underline_color(Color::Reset)
+row 07 cols 010..011: Style::new().fg(Color::Rgb(162, 235, 208)).bg(Color::Reset).underline_color(Color::Reset)
+row 07 cols 011..012: Style::new().fg(Color::Rgb(105, 222, 180)).bg(Color::Reset).underline_color(Color::Reset)
+row 07 cols 012..013: Style::new().fg(Color::Rgb(69, 215, 161)).bg(Color::Reset).underline_color(Color::Reset)
+row 07 cols 013..014: Style::new().fg(Color::Rgb(53, 211, 153)).bg(Color::Reset).underline_color(Color::Reset)
+row 07 cols 014..019: Style::new().fg(Color::Rgb(52, 211, 153)).bg(Color::Reset).underline_color(Color::Reset)
+row 07 cols 019..033: Style::new().fg(Color::Rgb(160, 160, 160)).bg(Color::Reset).underline_color(Color::Reset)
+row 07 cols 033..040: Style::new().fg(Color::Reset).bg(Color::Reset).underline_color(Color::Reset)
+row 08 cols 000..040: Style::new().fg(Color::Reset).bg(Color::Reset).underline_color(Color::Reset)
+row 09 cols 000..006: Style::new().yellow().bg(Color::Reset).underline_color(Color::Reset).bold()
+row 09 cols 006..040: Style::new().yellow().bg(Color::Reset).underline_color(Color::Reset)
+row 10 cols 000..040: Style::new().fg(Color::Reset).bg(Color::Reset).underline_color(Color::Reset)
+row 11 cols 000..001: Style::new().fg(Color::Reset).bg(Color::Reset).underline_color(Color::Reset)
+row 11 cols 001..019: Style::new().fg(Color::Reset).bg(Color::Reset).underline_color(Color::Reset).bold()
+row 11 cols 019..040: Style::new().fg(Color::Reset).bg(Color::Reset).underline_color(Color::Reset)
 row 12 cols 000..001: Style::new().fg(Color::Reset).bg(Color::Reset).underline_color(Color::Reset)
-row 12 cols 001..019: Style::new().fg(Color::Reset).bg(Color::Reset).underline_color(Color::Reset).bold()
-row 12 cols 019..040: Style::new().fg(Color::Reset).bg(Color::Reset).underline_color(Color::Reset)
-row 13 cols 000..001: Style::new().fg(Color::Reset).bg(Color::Reset).underline_color(Color::Reset)
-row 13 cols 001..004: Style::new().fg(Color::Rgb(52, 211, 153)).bg(Color::Reset).underline_color(Color::Reset).bold()
-row 13 cols 004..040: Style::new().fg(Color::Reset).bg(Color::Reset).underline_color(Color::Reset)
+row 12 cols 001..004: Style::new().fg(Color::Rgb(52, 211, 153)).bg(Color::Reset).underline_color(Color::Reset).bold()
+row 12 cols 004..040: Style::new().fg(Color::Reset).bg(Color::Reset).underline_color(Color::Reset)
+row 13 cols 000..040: Style::new().fg(Color::Reset).bg(Color::Reset).underline_color(Color::Reset)
 row 14 cols 000..040: Style::new().fg(Color::Reset).bg(Color::Reset).underline_color(Color::Reset)
 row 15 cols 000..040: Style::new().fg(Color::Reset).bg(Color::Reset).underline_color(Color::Reset)
-row 16 cols 000..040: Style::new().fg(Color::Reset).bg(Color::Reset).underline_color(Color::Reset)
+row 16 cols 000..001: Style::new().fg(Color::Reset).bg(Color::Reset).underline_color(Color::Reset)
+row 16 cols 001..027: Style::new().fg(Color::Rgb(160, 160, 160)).bg(Color::Reset).underline_color(Color::Reset)
+row 16 cols 027..040: Style::new().fg(Color::Reset).bg(Color::Reset).underline_color(Color::Reset)
 row 17 cols 000..040: Style::new().fg(Color::Reset).bg(Color::Reset).underline_color(Color::Reset)
 row 18 cols 000..040: Style::new().yellow().bg(Color::Reset).underline_color(Color::Reset)
 row 19 cols 000..007: Style::new().fg(Color::Rgb(160, 160, 160)).bg(Color::Reset).underline_color(Color::Reset)
