@@ -42,10 +42,10 @@ CHANTO_VISUAL_OUT="$PWD/target/visual" \
 python3 tests/visual/previews.py
 ```
 
-The second command needs VHS **v0.12.1**, its ttyd/FFmpeg/browser dependencies,
-and a system monospace font (the pinned official VHS action supplies
-these in CI). It waits for a unique fixture caption before capturing each
-PNG. Generated media stays under `target/visual`; do not commit it.
+The second command needs VHS **v2.0.1** (FFmpeg and a system monospace font;
+the pinned official VHS action supplies these in CI, and v2 renders the
+terminal itself without ttyd or a browser). It waits for a unique fixture
+caption before capturing each PNG. Generated media stays under `target/visual`; do not commit it.
 
 Snapshots are the regression gate. VHS presents those captured cells for
 human review; it does **not** exercise the live TUI event loop, terminal

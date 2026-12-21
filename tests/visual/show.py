@@ -19,7 +19,10 @@ def main():
     rows = int(capture.with_suffix(".txt").read_text().splitlines()[0].split("x")[1])
     columns = int(capture.with_suffix(".txt").read_text().splitlines()[0].split("x")[0])
     actual = os.get_terminal_size()
-    if actual.columns != columns or actual.lines != rows + 1:
+    # VHS v2 sizes the grid from the font's cell height and can come out one
+    # row taller than asked (e.g. 31 -> 32); the caption sits at rows + 1, so
+    # an extra blank row below it renders the same.
+    if actual.columns != columns or actual.lines < rows + 1:
         raise SystemExit(f"Expected {columns}x{rows + 1} terminal, got {actual.columns}x{actual.lines}")
     # VHS's screen matcher reads from the start of xterm's active buffer.
     # Discard prior shell scrollback so it sees the current frame's caption.
