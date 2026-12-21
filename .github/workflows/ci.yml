@@ -45,6 +45,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: ide/vscode/package-lock.json
       # The extension's server is also exercised by the Rust IDE tests.
       - run: npm ci && npm test
         working-directory: ide/vscode
@@ -158,6 +160,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: ide/vscode/package-lock.json
       # bubblewrap for the Linux sandbox; ripgrep for Grep. Ubuntu 24.04
       # restricts the unprivileged user namespaces bubblewrap needs.
       - run: sudo apt-get update -o Acquire::Retries=3 && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -o DPkg::Lock::Timeout=120 bubblewrap ripgrep
@@ -443,9 +447,13 @@ jobs:
         with:
           toolchain: "1.100.0"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: sdk/typescript/package-lock.json
       # The SDKs' types have to be what sdk/schema.json generates.
       - run: python3 sdk/gen_types.py --check
       - run: python3 -m unittest -v test_chanto_sdk
