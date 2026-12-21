@@ -557,11 +557,20 @@ pub(super) fn memory_preview(args: &Value) -> String {
 /// The session-scoped allowance "Always allow" writes for an edit prompt in a
 /// mode that already allows workspace edits (auto, accept-edits): one `Edit`
 /// rule per edited path, absolute so it matches from any working directory.
+/// An absolute pattern needs the `//` prefix on Unix (a single `/` is taken as
+/// project-relative there); on Windows the drive path is already absolute.
 /// Kept in memory only, so the next session asks again.
 pub(super) fn session_edit_rules(cwd: &Path, subjects: &[String]) -> Vec<String> {
     subjects
         .iter()
         .filter(|s| !s.trim().is_empty())
-        .map(|s| format!("Edit(//{})", crate::util::resolve(cwd, s).display()))
+        .map(|s| {
+            let abs = crate::util::resolve(cwd, s).display().to_string();
+            if abs.starts_with('/') {
+                format!("Edit(/{abs})")
+            } else {
+                format!("Edit({abs})")
+            }
+        })
         .collect()
 }

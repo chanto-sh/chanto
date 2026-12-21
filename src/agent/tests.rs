@@ -1628,16 +1628,23 @@ async fn a_new_prompt_reasks_the_classifier_about_the_same_action() {
 
 #[test]
 fn session_edit_rules_are_absolute_and_skip_empty_subjects() {
-    let rules = super::authorize::session_edit_rules(
-        Path::new("/work/app"),
-        &["src/a.rs".into(), "".into(), "/tmp/other.txt".into()],
-    );
-    assert_eq!(
-        rules,
-        [
-            "Edit(///work/app/src/a.rs)".to_string(),
-            "Edit(///tmp/other.txt)".to_string()
-        ]
+    let base = std::env::temp_dir().join(format!(
+        "chanto-session-rules-{}",
+        uuid::Uuid::new_v4().simple()
+    ));
+    let rules = super::authorize::session_edit_rules(&base, &["a.rs".into(), "".into()]);
+    let abs = base.join("a.rs").display().to_string();
+    let expected = if abs.starts_with('/') {
+        format!("Edit(/{abs})")
+    } else {
+        format!("Edit({abs})")
+    };
+    assert_eq!(rules, [expected]);
+    // The rule it wrote allows that one file through the normal check.
+    let check = crate::permissions::Rules::new(&rules, &[], &[]).check("Write", &[abs]);
+    assert!(
+        matches!(check, Some(crate::permissions::Decision::Allow)),
+        "{check:?}"
     );
 }
 
