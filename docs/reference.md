@@ -433,7 +433,7 @@ Note that Chanto's `--agents` takes either form: a number is the team size, as b
 | `shift+enter` / `alt+enter` / `ctrl+j` / `\` + enter | newline |
 | `↑`/`↓` | history (or move between input lines) |
 | `pgup`/`pgdn`, mouse wheel | scroll transcript |
-| `@path` | attach a file or image (fuzzy completion) |
+| `@path` | attach a text file, an image, or a PDF's extracted text (fuzzy completion) |
 | `!cmd` | run a shell command; its output is added to the context. Like Claude Code, this is your own escape hatch: it runs directly as your user, *not* through the Bash tool's sandbox or permission rules. |
 | `#note` | save a note to project memory (`#--agents note` appends to `./AGENTS.md` instead) |
 | `&task` | start `task` as a [background run](#background-and-remote-runs) (same as `/bg task`) |

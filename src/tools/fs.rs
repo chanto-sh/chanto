@@ -69,6 +69,19 @@ fn cwd_now() -> std::path::PathBuf {
     std::env::current_dir().unwrap_or_default()
 }
 
+/// A PDF's text, through poppler's `pdftotext -layout`. Shared by `Read` and
+/// `@file` mentions, so attaching a PDF reads the same as a Read of it.
+pub async fn pdf_text(path: &std::path::Path) -> Result<String, String> {
+    let out = tokio::process::Command::new("pdftotext")
+        .args(["-layout", &path.to_string_lossy(), "-"])
+        .output()
+        .await;
+    match out {
+        Ok(o) if o.status.success() => Ok(String::from_utf8_lossy(&o.stdout).to_string()),
+        _ => Err("Could not extract PDF text (install poppler: `brew install poppler`).".into()),
+    }
+}
+
 pub struct Read;
 
 #[async_trait]
@@ -196,21 +209,14 @@ impl Tool for Read {
             .display(format!("Read image ({} KB)", bytes.len() / 1024)));
         }
         if ext == "pdf" {
-            let out = tokio::process::Command::new("pdftotext")
-                .args(["-layout", &path.to_string_lossy(), "-"])
-                .output()
-                .await;
-            return Ok(match out {
-                Ok(o) if o.status.success() => {
+            return Ok(match pdf_text(&path).await {
+                Ok(text) => {
                     ctx.env.mark_read(&path);
-                    let text = String::from_utf8_lossy(&o.stdout).to_string();
                     let n = text.lines().count();
                     ToolOutput::ok(crate::util::truncate(&text, MAX_READ_BYTES))
                         .display(format!("Read PDF ({})", crate::util::plural(n, "line")))
                 }
-                _ => ToolOutput::err(
-                    "Could not extract PDF text (install poppler: `brew install poppler`).",
-                ),
+                Err(e) => ToolOutput::err(e),
             });
         }
         if ext == "ipynb" {

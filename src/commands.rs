@@ -3558,6 +3558,28 @@ pub async fn expand_mentions(agent: &Agent, input: &str) -> (String, Vec<String>
             if !explicit {
                 continue;
             }
+            // A mentioned PDF is attached as its text, extracted the way Read
+            // extracts it, rather than read as UTF-8 bytes.
+            if path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+            {
+                match crate::tools::fs::pdf_text(&path).await {
+                    Ok(text) => {
+                        agent.env.mark_read(&path);
+                        attachments.push_str(&format!(
+                            "\n\n<file path=\"{}\">\n{}\n</file>",
+                            path.display(),
+                            crate::util::truncate(&text, 100_000)
+                        ));
+                    }
+                    Err(e) => agent
+                        .env
+                        .emit(Event::Warn(format!("Could not read {p}: {e}"))),
+                }
+                continue;
+            }
             match std::fs::read_to_string(&path) {
                 Ok(text) => {
                     agent.env.mark_read(&path);
@@ -3566,6 +3588,11 @@ pub async fn expand_mentions(agent: &Agent, input: &str) -> (String, Vec<String>
                         path.display(),
                         crate::util::truncate(&text, 100_000)
                     ));
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
+                    agent.env.emit(Event::Warn(format!(
+                        "Could not attach {p}: it isn't UTF-8 text (attach text, an image or a PDF)"
+                    )))
                 }
                 Err(e) => agent
                     .env
