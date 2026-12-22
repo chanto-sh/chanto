@@ -1627,6 +1627,77 @@ async fn mentions_attach_files_directories_and_images() {
     assert_eq!(fx.fe.notes(), ["Could not attach gone.txt: no such file"]);
 }
 
+/// A one-page PDF with `text` on it, for the PDF attachment tests.
+fn minimal_pdf(text: &str) -> Vec<u8> {
+    let stream = format!("BT /F1 12 Tf 20 100 Td ({text}) Tj ET");
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 144] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>".to_string(),
+        format!("<< /Length {} >>\nstream\n{stream}\nendstream", stream.len()),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string(),
+    ];
+    let mut out = b"%PDF-1.4\n".to_vec();
+    let mut offsets = Vec::new();
+    for (i, body) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", i + 1).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(
+        format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+    );
+    for off in offsets {
+        out.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .as_bytes(),
+    );
+    out
+}
+
+#[tokio::test]
+async fn a_mentioned_pdf_is_attached_as_extracted_text() {
+    let fx = fixture("cmd-pdf-mention");
+    std::fs::write(fx.dir.join("offer.pdf"), minimal_pdf("Hello PDF mention")).unwrap();
+    let agent = Agent::new(fx.env.clone());
+    let (text, images) = expand_mentions(&agent, "read @offer.pdf").await;
+    assert!(images.is_empty());
+    let notes = fx.fe.notes();
+    if crate::shell::command_exists("pdftotext") {
+        assert!(
+            text.contains(&format!(
+                "<file path=\"{}\">\nHello PDF mention",
+                fx.dir.join("offer.pdf").display()
+            )),
+            "{text}"
+        );
+        assert!(notes.is_empty(), "{notes:?}");
+    } else {
+        assert!(
+            notes.iter().any(|n| n.contains("install poppler")),
+            "{notes:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_mentioned_binary_file_says_it_is_not_text() {
+    let fx = fixture("cmd-binary-mention");
+    std::fs::write(fx.dir.join("blob.bin"), [0xff, 0xfe, 0x00, 0x01]).unwrap();
+    let agent = Agent::new(fx.env.clone());
+    let (text, _) = expand_mentions(&agent, "see @blob.bin").await;
+    assert!(!text.contains("<file path="), "{text}");
+    assert_eq!(
+        fx.fe.notes(),
+        ["Could not attach blob.bin: it isn't UTF-8 text (attach text, an image or a PDF)"]
+    );
+}
+
 #[tokio::test]
 async fn loops_start_on_the_scheduler() {
     let fx = fixture("cmd-loop");

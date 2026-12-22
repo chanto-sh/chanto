@@ -1,0 +1,1 @@
+- **Attachments:** mentioning a PDF with `@path` now attaches its extracted text, the same extraction `Read` uses, instead of failing with "stream did not contain valid UTF-8". Other non-text files now say plainly that they aren't UTF-8 text.
