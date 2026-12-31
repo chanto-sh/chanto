@@ -1,0 +1,1 @@
+- **Command Code provider.** The built-in `commandcode` provider speaks Command Code's Provider API at `https://api.commandcode.ai/provider/v1` with a `CMD_API_KEY` (or `chanto login commandcode`) and sends the per-conversation `CommandCode-Session-Id` header the API requires. GOAT, Pro, Max and Team plans include API access; the Go plan works only in Command Code.

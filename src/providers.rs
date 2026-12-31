@@ -257,6 +257,13 @@ pub const CATALOG: &[Hosted] = &[
         &["OPENCODE_API_KEY"],
     ),
     p(
+        "commandcode",
+        "Command Code",
+        OAI,
+        "https://api.commandcode.ai/provider/v1",
+        &["CMD_API_KEY"],
+    ),
+    p(
         "baseten",
         "Baseten",
         OAI,
@@ -637,6 +644,9 @@ pub fn key_page(id: &str) -> Option<&'static str> {
         ),
         "opencode-go" => Some(
             "Copy a Console API key from https://opencode.ai/console (a key from a workspace with a Go subscription uses Go; otherwise it bills your balance).",
+        ),
+        "commandcode" => Some(
+            "Create a Command Code API key at https://commandcode.ai/settings/keys (GOAT, Pro, Max and Team plans include API access; Go works only in Command Code).",
         ),
         _ => None,
     }

@@ -361,9 +361,9 @@ pub struct Provider {
     cloud_vars: Option<std::sync::Arc<crate::cloud::Vars>>,
     /// Sent with every request (Chanto cloud's `x-chanto-org`).
     pub headers: Vec<(&'static str, String)>,
-    /// OpenCode's Go plan gateway, which needs a per-conversation session id
-    /// on every request (see [`Provider::with_session_id`]).
-    pub opencode_go: bool,
+    /// The header a gateway wants a per-conversation session id in, when it
+    /// requires one (OpenCode Go, Command Code; see [`Provider::with_session_id`]).
+    pub session_header: Option<&'static str>,
     /// Where to list models instead of the API's own route: Chanto cloud's
     /// catalog, which spans both of its APIs.
     pub models_url: Option<String>,
@@ -374,6 +374,17 @@ pub struct Provider {
     /// minutes.
     pub first_byte: Option<Duration>,
     http: reqwest::Client,
+}
+
+/// The session-id header a gateway requires, by the endpoint it's served from.
+fn session_header_for(base_url: &str) -> Option<&'static str> {
+    if base_url.contains("opencode.ai/inference/go") {
+        Some("x-opencode-session")
+    } else if base_url.contains("api.commandcode.ai/provider") {
+        Some("CommandCode-Session-Id")
+    } else {
+        None
+    }
 }
 
 impl Provider {
@@ -456,10 +467,12 @@ impl Provider {
                 .and_then(|v| std::env::var(v).ok())
                 .filter(|k| !k.is_empty())
         });
+        let base_url = base_url.trim_end_matches('/').to_string();
+        let session_header = session_header_for(&base_url);
         let mut provider = Provider {
             kind,
-            base_url: base_url.trim_end_matches('/').to_string(),
-            opencode_go: base_url.contains("opencode.ai/inference/go"),
+            base_url,
+            session_header,
             api_key,
             login: None,
             num_ctx,
@@ -482,23 +495,26 @@ impl Provider {
         provider
     }
 
-    /// Give OpenCode Go the stable session id it requires (`x-opencode-session`)
-    /// so it can route the conversation and reuse its prompt cache. A provider
-    /// with no session (a one-shot run) keeps one id for the process.
+    /// Give a gateway that requires one the stable session id for this
+    /// conversation (OpenCode Go's `x-opencode-session`, Command Code's
+    /// `CommandCode-Session-Id`) so it can route the conversation and reuse its
+    /// prompt cache. A provider with no session (a one-shot run) keeps one id
+    /// for the process.
     pub fn with_session_id(&mut self, id: Option<&str>) {
-        if self.opencode_go {
-            let id = id
-                .filter(|s| !s.is_empty())
-                .map(str::to_string)
-                .unwrap_or_else(|| {
-                    static FALLBACK: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-                    FALLBACK
-                        .get_or_init(|| format!("chanto-{}", uuid::Uuid::new_v4()))
-                        .clone()
-                });
-            self.headers.retain(|(k, _)| *k != "x-opencode-session");
-            self.headers.push(("x-opencode-session", id));
-        }
+        let Some(header) = self.session_header else {
+            return;
+        };
+        let id = id
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| {
+                static FALLBACK: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+                FALLBACK
+                    .get_or_init(|| format!("chanto-{}", uuid::Uuid::new_v4()))
+                    .clone()
+            });
+        self.headers.retain(|(k, _)| *k != header);
+        self.headers.push((header, id));
     }
 
     /// A response's body, read with this provider's first-byte and stream idle limits.
@@ -802,8 +818,8 @@ impl Provider {
             | ProviderKind::Foundry => self.cloud_models().await,
             ProviderKind::Openai | ProviderKind::OpenaiResponses => {
                 let mut rb = self.http.get(format!("{}/models", self.openai_base()));
-                if let Some(k) = self.bearer().await? {
-                    rb = rb.bearer_auth(k);
+                for (k, v) in self.auth_headers().await? {
+                    rb = rb.header(k, v);
                 }
                 let resp = rb.send().await?;
                 // A coding plan without a model list: the models its docs name.
@@ -909,6 +925,11 @@ impl Provider {
     /// without a size, as DeepSeek's list does.
     async fn openai_model_info(&self, model: &str) -> Option<Option<u64>> {
         let key = self.bearer().await.ok().flatten();
+        let extra: Vec<(String, String)> = self
+            .headers
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), v.clone()))
+            .collect();
         let get = |url: String| {
             let mut rb = self
                 .http
@@ -916,6 +937,9 @@ impl Provider {
                 .timeout(std::time::Duration::from_secs(2));
             if let Some(k) = &key {
                 rb = rb.bearer_auth(k);
+            }
+            for (k, v) in &extra {
+                rb = rb.header(k.as_str(), v.as_str());
             }
             async move {
                 rb.send()

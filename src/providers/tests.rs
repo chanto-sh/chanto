@@ -46,3 +46,12 @@ fn coding_plans_use_their_own_openai_endpoints() {
         assert!(!h.env.is_empty(), "{id} needs its own key variable");
     }
 }
+
+#[test]
+fn commandcode_uses_its_provider_api() {
+    let h = find("commandcode").expect("commandcode is in the catalog");
+    assert_eq!(h.kind, OAI);
+    assert_eq!(h.base_url, "https://api.commandcode.ai/provider/v1");
+    assert_eq!(h.env, &["CMD_API_KEY"]);
+    assert!(key_page("commandcode").is_some());
+}
