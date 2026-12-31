@@ -71,3 +71,62 @@ fn leaving_the_sandbox_is_never_automatic() {
         Some(Decision::Allow)
     ));
 }
+
+#[test]
+fn read_only_gh_polling_may_leave_the_sandbox_while_other_escapes_ask() {
+    let _g = crate::tools::bash::SANDBOX_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    crate::tools::bash::SANDBOX_ACTIVE.store(true, std::sync::atomic::Ordering::Relaxed);
+    let cwd = std::env::temp_dir();
+    let esc = |cmd: &str| json!({"command": cmd, "dangerouslyDisableSandbox": true});
+    for cmd in [
+        "gh pr view 12 --json state,mergeable",
+        "gh pr checks 12 2>&1 | head -20",
+        "echo checking && gh pr status",
+        "gh run view 123 --log-failed | grep -E error | tail -20",
+        "gh repo view --json name | wc -l",
+    ] {
+        for mode in [Mode::Default, Mode::AcceptEdits, Mode::Auto, Mode::Plan] {
+            assert!(
+                matches!(
+                    static_decision(mode, ToolKind::Execute, "Bash", &esc(cmd), &cwd),
+                    Some(Decision::Allow)
+                ),
+                "{mode:?}: {cmd}"
+            );
+        }
+    }
+    for cmd in [
+        "gh pr merge 12",
+        "gh api repos/x/y",
+        "gh auth token",
+        "cat README.md",
+        "git status",
+        "gh pr view $(rm -rf x)",
+        "gh pr view > out.txt",
+        "gh pr view | tee out.txt",
+    ] {
+        for mode in [Mode::Default, Mode::Auto] {
+            assert!(
+                matches!(
+                    static_decision(mode, ToolKind::Execute, "Bash", &esc(cmd), &cwd),
+                    Some(Decision::Ask)
+                ),
+                "{mode:?}: {cmd}"
+            );
+        }
+    }
+    // Without the flag, read-only polling is still an ordinary safe command.
+    assert!(matches!(
+        static_decision(
+            Mode::Auto,
+            ToolKind::Execute,
+            "Bash",
+            &json!({"command": "gh pr view 12"}),
+            &cwd
+        ),
+        Some(Decision::Allow)
+    ));
+    crate::tools::bash::SANDBOX_ACTIVE.store(false, std::sync::atomic::Ordering::Relaxed);
+}

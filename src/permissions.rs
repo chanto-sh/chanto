@@ -924,6 +924,37 @@ const SAFE_COMMANDS: &[&str] = &[
     "cloc",
 ];
 
+/// Read-only `gh` subcommands (always GETs with the token `gh` already
+/// holds). `gh api`, `gh alias`, `gh extension`, `gh auth token`,
+/// `gh pr checkout`, `gh repo clone`, `gh release download|create`,
+/// `gh pr merge|comment|review`, `gh workflow run` and `gh secret|variable`
+/// are deliberately absent: they write, run code or print a credential, so
+/// they go to the classifier.
+const GH_READ_SUBCOMMANDS: &[&str] = &[
+    "pr view",
+    "pr list",
+    "pr diff",
+    "pr checks",
+    "pr status",
+    "issue view",
+    "issue list",
+    "issue status",
+    "run list",
+    "run view",
+    "workflow list",
+    "workflow view",
+    "repo view",
+    "repo list",
+    "release view",
+    "release list",
+    "search repos",
+    "search prs",
+    "search issues",
+    "search code",
+    "search commits",
+    "auth status",
+];
+
 const SAFE_SUBCOMMANDS: &[(&str, &[&str])] = &[
     (
         "git",
@@ -1028,39 +1059,7 @@ const SAFE_SUBCOMMANDS: &[(&str, &[&str])] = &[
     ("node", &["--version"]),
     ("make", &["-n", "test", "check", "lint", "build"]),
     ("docker", &["ps", "images", "logs", "inspect"]),
-    (
-        "gh",
-        &[
-            // Everything here is a GET with the token `gh` already holds.
-            // `gh api`, `gh alias`, `gh extension`, `gh auth token`,
-            // `gh pr checkout`, `gh repo clone`, `gh release download|create`,
-            // `gh pr merge|comment|review`, `gh workflow run` and
-            // `gh secret|variable` are deliberately absent: they write, run
-            // code or print a credential, so they go to the classifier.
-            "pr view",
-            "pr list",
-            "pr diff",
-            "pr checks",
-            "pr status",
-            "issue view",
-            "issue list",
-            "issue status",
-            "run list",
-            "run view",
-            "workflow list",
-            "workflow view",
-            "repo view",
-            "repo list",
-            "release view",
-            "release list",
-            "search repos",
-            "search prs",
-            "search issues",
-            "search code",
-            "search commits",
-            "auth status",
-        ],
-    ),
+    ("gh", GH_READ_SUBCOMMANDS),
 ];
 
 /// Patterns that are always considered dangerous in auto mode (hard block
@@ -1252,6 +1251,70 @@ fn is_safe_simple(p: &str) -> bool {
                 .iter()
                 .any(|s| s.is_empty() || rest_str == *s || rest_str.starts_with(&format!("{s} ")))
     })
+}
+
+/// Whether one command segment is a read-only `gh` call.
+fn is_gh_read_part(p: &str) -> bool {
+    let unquoted = strip_quoted(p);
+    if has_write_redirect(&unquoted) || has_dynamic_parts(p) || rewrites_words(p) {
+        return false;
+    }
+    let words: Vec<&str> = p.split_whitespace().collect();
+    let Some(first) = words.first().copied() else {
+        return false;
+    };
+    if first.rsplit('/').next().unwrap_or(first) != "gh" {
+        return false;
+    }
+    let rest = words[1..].join(" ");
+    GH_READ_SUBCOMMANDS
+        .iter()
+        .any(|s| rest == *s || rest.starts_with(&format!("{s} ")))
+}
+
+/// A read-only helper that may sit beside `gh` in a pipeline or command list:
+/// text filters, `cd` (already limited to the project), `pwd`, `echo` and `true`.
+fn is_poll_helper_part(p: &str) -> bool {
+    let unquoted = strip_quoted(p);
+    if has_write_redirect(&unquoted) || has_dynamic_parts(p) || rewrites_words(p) {
+        return false;
+    }
+    let words: Vec<&str> = p.split_whitespace().collect();
+    let Some(first) = words.first().copied() else {
+        return true;
+    };
+    let first = first.rsplit('/').next().unwrap_or(first);
+    matches!(
+        first,
+        "head"
+            | "tail"
+            | "grep"
+            | "wc"
+            | "sort"
+            | "uniq"
+            | "cut"
+            | "tr"
+            | "cat"
+            | "sed"
+            | "echo"
+            | "pwd"
+            | "true"
+            | "cd"
+    ) && is_safe_simple(p)
+}
+
+/// Whether `cmd` only polls GitHub read-only (the safe `gh` subcommands), with
+/// at most harmless text filters and `cd` around them. Those commands are
+/// allowed to leave the sandbox when that is the only way to reach the login
+/// (the macOS keychain or `~/.config/gh/hosts.yml`); inside the sandbox they
+/// already run without a prompt.
+pub fn is_gh_read_command(cmd: &str) -> bool {
+    let parts = split_shell(cmd);
+    !parts.is_empty()
+        && parts.iter().any(|p| is_gh_read_part(p))
+        && parts
+            .iter()
+            .all(|p| is_gh_read_part(p) || is_poll_helper_part(p))
 }
 
 /// Whether a `sed` invocation only prints: `-n`/`--quiet`, a print script made
@@ -2110,6 +2173,10 @@ pub fn static_decision(
         && args["dangerouslyDisableSandbox"].as_bool() == Some(true)
         // In a background run's container the flag changes nothing.
         && crate::runs::container::for_path(cwd).is_none()
+        // Read-only `gh` polling is prompt-free in every mode, including when
+        // the login is only reachable outside the sandbox (macOS keychain,
+        // `~/.config/gh/hosts.yml`).
+        && !is_gh_read_command(args["command"].as_str().unwrap_or(""))
     {
         return Some(Decision::Ask);
     }
