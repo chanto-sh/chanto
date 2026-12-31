@@ -35,6 +35,8 @@ Chanto is tuned for small local models: it parses text-format tool calls, repair
 
 Built-in providers need no config. Besides Anthropic and OpenAI, they include OpenRouter, Gemini, DeepSeek, xAI, Mistral, Groq, Cerebras, Together, Fireworks, Moonshot, Z.ai, MiniMax, DashScope, Hugging Face, NVIDIA, Vercel AI Gateway, OpenCode Zen, OpenCode Go, Command Code and Baseten. Each works with its usual key variable (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, …) or `chanto login <provider>`, and `chanto providers` shows which ones you're logged in to. For example, with `ANTHROPIC_API_KEY` set, `chanto -m anthropic/<model>` just works. Vercel Token Pass uses the same `vercel` provider: set `AI_GATEWAY_API_KEY` (or `TOKEN_PASS_API_KEY` for a Token Pass-scoped key, or `VERCEL_OIDC_TOKEN`) and pick a featured model such as `vercel/zai/glm-5.3`.
 
+To configure your own endpoint, run `chanto setup` and choose **Custom provider**: it asks for the endpoint, API key, optional headers and a model, and writes a `[providers.<name>]` section that you can use as `<name>/<model>`.
+
 ## Free models
 
 With no key at all, the model picker's _Free_ section lists three options:
