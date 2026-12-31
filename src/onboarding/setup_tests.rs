@@ -347,3 +347,163 @@ fn a_picker_row_names_the_model_or_the_account_catalog() {
         "pigeon — Credential available (env)"
     );
 }
+
+#[test]
+fn a_custom_provider_section_is_written_with_its_default_model() {
+    let dir = tmpdir("setup-custom-save");
+    let path = dir.join("config.toml");
+    std::fs::write(&path, "mode = \"default\"\nmodel = \"local\"\n").unwrap();
+    let p = CustomProvider {
+        name: "MyAPI".into(),
+        kind: crate::llm::ProviderKind::Openai,
+        base_url: "https://api.example.com/v1/".into(),
+        api_key: Some("sk-secret".into()),
+        headers: [("X-Custom".to_string(), "yes".to_string())]
+            .into_iter()
+            .collect(),
+        model: "big-model".into(),
+    };
+    save_custom_provider_to(&path, &p).unwrap();
+    let t: toml::Table = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(t["model"].as_str(), Some("myapi/big-model"));
+    assert_eq!(t["mode"].as_str(), Some("default"));
+    let sec = t["providers"]["myapi"].as_table().unwrap();
+    assert_eq!(sec["kind"].as_str(), Some("openai"));
+    assert_eq!(sec["base_url"].as_str(), Some("https://api.example.com/v1"));
+    assert_eq!(sec["api_key"].as_str(), Some("sk-secret"));
+    assert_eq!(sec["headers"]["X-Custom"].as_str(), Some("yes"));
+    // Re-running replaces the section instead of keeping an old key or headers.
+    save_custom_provider_to(
+        &path,
+        &CustomProvider {
+            kind: crate::llm::ProviderKind::Anthropic,
+            api_key: None,
+            headers: Default::default(),
+            model: "claude-x".into(),
+            ..p.clone()
+        },
+    )
+    .unwrap();
+    let t: toml::Table = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let sec = t["providers"]["myapi"].as_table().unwrap();
+    assert_eq!(sec["kind"].as_str(), Some("anthropic"));
+    assert!(sec.get("api_key").is_none() && sec.get("headers").is_none());
+    assert_eq!(t["model"].as_str(), Some("myapi/claude-x"));
+    // Bad input is refused before the file changes.
+    let before = std::fs::read_to_string(&path).unwrap();
+    let bad = CustomProvider {
+        name: "openai".into(),
+        ..p
+    };
+    assert!(save_custom_provider_to(&path, &bad).is_err());
+    for raw in ["bad name", "openai", ""] {
+        assert!(valid_provider_name(raw).is_err(), "{raw}");
+    }
+    assert_eq!(valid_provider_name(" My-API ").unwrap(), "my-api");
+    for raw in ["", "not a url", "ftp://host/v1"] {
+        assert!(valid_endpoint(raw).is_err(), "{raw}");
+    }
+    assert_eq!(parse_headers("X-One: 1, A: b:c").unwrap()["A"], "b:c");
+    assert!(parse_headers("nope").is_err());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+    remove_dir_eventually(&dir);
+}
+
+/// Run the wizard with scripted answers; `picks` are returned by `choose`.
+async fn scripted_wizard(
+    asks: &[&str],
+    secret: &str,
+    picks: &[usize],
+) -> (Result<Candidate>, Vec<String>) {
+    let asks = std::sync::Mutex::new(
+        asks.iter()
+            .map(|s| s.to_string())
+            .collect::<std::collections::VecDeque<_>>(),
+    );
+    let picks = std::sync::Mutex::new(
+        picks
+            .iter()
+            .copied()
+            .collect::<std::collections::VecDeque<_>>(),
+    );
+    let titles = std::sync::Mutex::new(Vec::new());
+    let mut ask = |p: &str| {
+        asks.lock()
+            .unwrap()
+            .pop_front()
+            .ok_or_else(|| anyhow::anyhow!("unexpected prompt {p}"))
+    };
+    let mut ask_secret = |_p: &str| Ok(secret.to_string());
+    let mut choose_io = |title: &str, labels: &[String]| {
+        titles.lock().unwrap().push(title.to_string());
+        if title == "Choose the default model" {
+            assert!(labels.last().unwrap().starts_with("Type a model name"));
+        }
+        picks
+            .lock()
+            .unwrap()
+            .pop_front()
+            .ok_or_else(|| anyhow::anyhow!("unexpected picker {title}"))
+    };
+    let mut io = Wizard {
+        ask: &mut ask,
+        secret: &mut ask_secret,
+        choose: &mut choose_io,
+    };
+    let c = run_custom_provider(&mut io).await;
+    (c, titles.into_inner().unwrap())
+}
+
+#[tokio::test]
+async fn the_custom_provider_wizard_configures_a_provider_from_its_endpoint() {
+    let home = Home::new("setup-custom-wizard");
+    let base = models_server(&["model-b", "model-a"]).await;
+    // Kind: OpenAI-compatible; then the sorted list's second model, model-b.
+    let (c, titles) = scripted_wizard(&["corp", &base, "X-Team: core"], "sk-test", &[0, 1]).await;
+    let c = c.unwrap();
+    assert_eq!(c.provider, "corp");
+    assert_eq!(c.model.as_deref(), Some("corp/model-b"));
+    assert_eq!(
+        titles,
+        ["Which API does it speak?", "Choose the default model"]
+    );
+    let t: toml::Table =
+        toml::from_str(&std::fs::read_to_string(home.dir.join("config.toml")).unwrap()).unwrap();
+    assert_eq!(t["model"].as_str(), Some("corp/model-b"));
+    let sec = t["providers"]["corp"].as_table().unwrap();
+    assert_eq!(sec["kind"].as_str(), Some("openai"));
+    assert_eq!(sec["base_url"].as_str(), Some(base.as_str()));
+    assert_eq!(sec["api_key"].as_str(), Some("sk-test"));
+    assert_eq!(sec["headers"]["X-Team"].as_str(), Some("core"));
+}
+
+#[tokio::test]
+async fn the_custom_provider_wizard_asks_for_a_model_when_the_endpoint_has_none() {
+    let _home = Home::new("setup-custom-empty");
+    let base = models_server(&[]).await;
+    // Default name "custom", no key, no headers, OpenAI-compatible, typed model.
+    // An empty model name is refused, then the typed one is taken.
+    let (c, _) = scripted_wizard(&["", &base, "", "", "typed-model"], "", &[0]).await;
+    let c = c.unwrap();
+    assert_eq!(c.provider, "custom");
+    assert_eq!(c.model.as_deref(), Some("custom/typed-model"));
+}
+
+#[tokio::test]
+async fn the_custom_provider_wizard_asks_for_a_model_when_the_endpoint_is_unreachable() {
+    let home = Home::new("setup-custom-down");
+    let (c, _) = scripted_wizard(
+        &["custom", "http://127.0.0.1:1/v1", "", "typed-model"],
+        "",
+        &[0],
+    )
+    .await;
+    assert_eq!(c.unwrap().model.as_deref(), Some("custom/typed-model"));
+    // The Anthropic Messages kind is offered too.
+    let (c, _) = scripted_wizard(&["claude", "http://127.0.0.1:1", "", "claude-x"], "", &[1]).await;
+    let c = c.unwrap();
+    assert_eq!(c.model.as_deref(), Some("claude/claude-x"));
+    let t: toml::Table =
+        toml::from_str(&std::fs::read_to_string(home.dir.join("config.toml")).unwrap()).unwrap();
+    assert_eq!(t["providers"]["claude"]["kind"].as_str(), Some("anthropic"));
+}

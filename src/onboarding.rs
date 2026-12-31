@@ -98,6 +98,303 @@ pub fn save_candidate(c: &Candidate) -> Result<()> {
     )
 }
 
+/// A custom `[providers.<name>]` section the setup wizard builds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CustomProvider {
+    pub name: String,
+    pub kind: crate::llm::ProviderKind,
+    pub base_url: String,
+    pub api_key: Option<String>,
+    pub headers: std::collections::BTreeMap<String, String>,
+    pub model: String,
+}
+
+/// The API kinds the custom-provider wizard offers.
+const CUSTOM_KINDS: [crate::llm::ProviderKind; 3] = [
+    crate::llm::ProviderKind::Openai,
+    crate::llm::ProviderKind::Anthropic,
+    crate::llm::ProviderKind::OpenaiResponses,
+];
+
+fn kind_key(kind: crate::llm::ProviderKind) -> &'static str {
+    match kind {
+        crate::llm::ProviderKind::Anthropic => "anthropic",
+        crate::llm::ProviderKind::OpenaiResponses => "openai-responses",
+        _ => "openai",
+    }
+}
+
+/// A provider name usable as the `<name>` in `<name>/<model>`.
+fn valid_provider_name(raw: &str) -> Result<String> {
+    let name = raw.trim().to_ascii_lowercase();
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+    {
+        bail!(
+            "Provider name must be lowercase letters, digits, `-` or `_`, since it's used as <name>/<model>"
+        );
+    }
+    if matches!(
+        name.as_str(),
+        "ollama"
+            | "lmstudio"
+            | "llamacpp"
+            | "openai"
+            | "anthropic"
+            | "openai-responses"
+            | "bedrock"
+            | "vertex"
+            | "azure"
+            | "foundry"
+    ) {
+        bail!("`{name}` is a built-in provider name; choose another name");
+    }
+    Ok(name)
+}
+
+fn valid_endpoint(raw: &str) -> Result<String> {
+    let url = raw.trim().trim_end_matches('/');
+    if url.is_empty() {
+        bail!("Endpoint cannot be empty");
+    }
+    let parsed = reqwest::Url::parse(url).context("Invalid endpoint URL")?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        bail!("Endpoint must use http or https");
+    }
+    Ok(url.to_string())
+}
+
+/// Parse `Name: value, Name2: value2` into headers.
+fn parse_headers(raw: &str) -> Result<std::collections::BTreeMap<String, String>> {
+    let mut out = std::collections::BTreeMap::new();
+    for part in raw.split(',') {
+        let part = part.trim();
+        if part.is_empty() {
+            continue;
+        }
+        let (name, value) = part
+            .split_once(':')
+            .with_context(|| format!("Header `{part}` isn't `Name: value`"))?;
+        let (name, value) = (name.trim(), value.trim());
+        if name.is_empty() || value.is_empty() {
+            bail!("Header `{part}` isn't `Name: value`");
+        }
+        out.insert(name.to_string(), value.to_string());
+    }
+    Ok(out)
+}
+
+fn write_doc(path: &Path, doc: &toml_edit::DocumentMut) -> Result<()> {
+    std::fs::create_dir_all(path.parent().context("config needs parent directory")?)?;
+    let tmp = path.with_extension(format!("toml.{}.tmp", uuid::Uuid::new_v4().simple()));
+    std::fs::write(&tmp, doc.to_string())?;
+    std::fs::rename(tmp, path)?;
+    Ok(())
+}
+
+/// Write a `[providers.<name>]` section and make `<name>/<model>` the default.
+pub fn save_custom_provider_to(path: &Path, p: &CustomProvider) -> Result<()> {
+    let name = valid_provider_name(&p.name)?;
+    let base_url = valid_endpoint(&p.base_url)?;
+    if p.model.trim().is_empty() {
+        bail!("Model cannot be empty");
+    }
+    let text = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e.into()),
+    };
+    let mut doc = text
+        .parse::<toml_edit::DocumentMut>()
+        .context("Cannot edit invalid chanto config; fix it first")?;
+    if doc.get("providers").is_none() {
+        let mut providers = toml_edit::Table::new();
+        providers.set_implicit(true);
+        doc["providers"] = toml_edit::Item::Table(providers);
+    }
+    let providers = doc
+        .get_mut("providers")
+        .and_then(|v| v.as_table_mut())
+        .context("`providers` in the config isn't a table")?;
+    let mut t = toml_edit::Table::new();
+    t.insert("kind", toml_edit::value(kind_key(p.kind)));
+    t.insert("base_url", toml_edit::value(base_url));
+    if let Some(key) = p
+        .api_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|k| !k.is_empty())
+    {
+        t.insert("api_key", toml_edit::value(key));
+    }
+    if !p.headers.is_empty() {
+        let mut headers = toml_edit::InlineTable::new();
+        for (k, v) in &p.headers {
+            headers.insert(k, v.as_str().into());
+        }
+        t.insert(
+            "headers",
+            toml_edit::Item::Value(toml_edit::Value::InlineTable(headers)),
+        );
+    }
+    providers.insert(&name, toml_edit::Item::Table(t));
+    let model = format!("{name}/{}", p.model.trim());
+    let decor = doc
+        .get("model")
+        .and_then(|v| v.as_value())
+        .map(|v| v.decor().clone());
+    doc["model"] = toml_edit::value(model);
+    if let Some(decor) = decor {
+        *doc["model"].as_value_mut().unwrap().decor_mut() = decor;
+    }
+    write_doc(path, &doc)
+}
+
+/// The prompts one custom-provider wizard run uses. Tests answer them directly.
+struct Wizard<'a> {
+    ask: &'a mut (dyn FnMut(&str) -> Result<String> + Send),
+    secret: &'a mut (dyn FnMut(&str) -> Result<String> + Send),
+    choose: &'a mut (dyn FnMut(&str, &[String]) -> Result<usize> + Send),
+}
+
+impl Wizard<'_> {
+    fn ask_valid<T>(&mut self, prompt: &str, check: impl Fn(&str) -> Result<T>) -> Result<T> {
+        loop {
+            let raw = (self.ask)(prompt)?;
+            match check(&raw) {
+                Ok(v) => return Ok(v),
+                Err(e) => eprintln!("{e}"),
+            }
+        }
+    }
+
+    fn choose(&mut self, title: &str, labels: &[String]) -> Result<usize> {
+        (self.choose)(title, labels)
+    }
+
+    fn secret(&mut self, prompt: &str) -> Result<String> {
+        (self.secret)(prompt)
+    }
+}
+
+fn ask_line(prompt: &str) -> Result<String> {
+    use std::io::Write;
+    eprint!("{prompt}");
+    std::io::stderr().flush()?;
+    let mut line = String::new();
+    if std::io::stdin().read_line(&mut line)? == 0 {
+        return Err(Cancelled.into());
+    }
+    Ok(line.trim().to_string())
+}
+
+fn ask_model(io: &mut Wizard<'_>) -> Result<String> {
+    io.ask_valid("Model name: ", |raw| {
+        let m = raw.trim();
+        if m.is_empty() {
+            bail!("Model name cannot be empty");
+        }
+        Ok(m.to_string())
+    })
+}
+
+async fn run_custom_provider(io: &mut Wizard<'_>) -> Result<Candidate> {
+    let name = io.ask_valid("Provider name (used as <name>/<model>) [custom]: ", |raw| {
+        let raw = if raw.trim().is_empty() { "custom" } else { raw };
+        valid_provider_name(raw)
+    })?;
+    let kind_labels: Vec<String> = CUSTOM_KINDS
+        .iter()
+        .map(|k| match k {
+            crate::llm::ProviderKind::Openai => {
+                "OpenAI-compatible — most APIs (kind = \"openai\")".to_string()
+            }
+            crate::llm::ProviderKind::Anthropic => {
+                "Anthropic Messages (kind = \"anthropic\")".to_string()
+            }
+            _ => "OpenAI Responses (kind = \"openai-responses\")".to_string(),
+        })
+        .collect();
+    let kind = CUSTOM_KINDS[io.choose("Which API does it speak?", &kind_labels)?];
+    let endpoint_hint = if kind == crate::llm::ProviderKind::Anthropic {
+        "Endpoint base URL (e.g. https://api.example.com): "
+    } else {
+        "Endpoint base URL (e.g. https://api.example.com/v1): "
+    };
+    let base_url = io.ask_valid(endpoint_hint, valid_endpoint)?;
+    let key = io.secret("API key (blank if none): ")?;
+    let api_key = (!key.trim().is_empty()).then(|| key.trim().to_string());
+    let headers = io.ask_valid(
+        "Extra headers as `Name: value`, comma-separated (blank for none): ",
+        parse_headers,
+    )?;
+    let mut provider = crate::llm::Provider::new(kind, &base_url, api_key.clone(), 32768);
+    for (k, v) in &headers {
+        provider.set_header(k, v.clone());
+    }
+    let listed =
+        tokio::time::timeout(std::time::Duration::from_secs(10), provider.list_models()).await;
+    let model = match listed {
+        Ok(Ok(mut models)) if !models.is_empty() => {
+            models.sort();
+            models.dedup();
+            let mut labels = models.clone();
+            labels.push("Type a model name…".into());
+            let i = io.choose("Choose the default model", &labels)?;
+            if i < models.len() {
+                models[i].clone()
+            } else {
+                ask_model(io)?
+            }
+        }
+        Ok(Ok(_)) => {
+            eprintln!("That endpoint listed no models; enter one by hand.");
+            ask_model(io)?
+        }
+        Ok(Err(e)) => {
+            eprintln!("Couldn't list models from {base_url}: {e:#}");
+            ask_model(io)?
+        }
+        Err(_) => {
+            eprintln!("Listing models from {base_url} timed out; enter the model name by hand.");
+            ask_model(io)?
+        }
+    };
+    let cp = CustomProvider {
+        name,
+        kind,
+        base_url,
+        api_key,
+        headers,
+        model,
+    };
+    let path = config::home_dir().join("config.toml");
+    save_custom_provider_to(&path, &cp)?;
+    Ok(Candidate {
+        source: path.display().to_string(),
+        provider: cp.name.clone(),
+        model: Some(format!("{}/{}", cp.name, cp.model)),
+        note: "Custom provider".into(),
+        recommended: true,
+    })
+}
+
+/// The interactive wizard for a custom `[providers.<name>]` endpoint: name,
+/// API kind, base URL, API key, optional extra headers and a default model.
+pub async fn custom_provider(plain: bool) -> Result<Candidate> {
+    let mut ask = |p: &str| ask_line(p);
+    let mut secret = |p: &str| crate::auth::read_secret(p);
+    let mut choose_io = |title: &str, labels: &[String]| choose(title, labels, plain);
+    let mut io = Wizard {
+        ask: &mut ask,
+        secret: &mut secret,
+        choose: &mut choose_io,
+    };
+    run_custom_provider(&mut io).await
+}
+
 /// Arrow-key setup before the normal TUI starts; restores the terminal on every exit.
 pub fn choose(title: &str, labels: &[String], plain: bool) -> Result<usize> {
     if labels.is_empty() {
@@ -324,6 +621,7 @@ pub async fn picker(plain: bool) -> Result<Candidate> {
             "Log in with ChatGPT",
             "Log in with OpenRouter",
             "Paste an API key for a provider",
+            "Custom provider — enter its endpoint, API key and model (OpenAI-compatible or Anthropic)",
             "OpenRouter's free models — sign in; rate-limited (about 50 requests a day, 1,000 with $10 of credit); their providers may log or train on prompts, so avoid private code",
             "Gemini's free tier — paste a free key from Google AI Studio; Google may use free-tier prompts to improve its products",
             "A model on this machine — free and private (how to install Ollama)",
@@ -344,7 +642,7 @@ pub async fn picker(plain: bool) -> Result<Candidate> {
             labels[local_count] = format!("Found credentials\n{}", labels[local_count]);
         }
         labels[usable.len()] = format!("Sign in\n{}", labels[usable.len()]);
-        labels[usable.len() + 3] = format!("Free\n{}", labels[usable.len() + 3]);
+        labels[usable.len() + 4] = format!("Free\n{}", labels[usable.len() + 4]);
         if plain {
             println!(
                 "No model is set up yet. Pick one — change it later with /model or `chanto setup`."
@@ -399,7 +697,8 @@ pub async fn picker(plain: bool) -> Result<Candidate> {
                 save_candidate(&c)?;
                 Ok(c)
             }
-            3 => {
+            3 => custom_provider(plain).await,
+            4 => {
                 crate::auth::cli(&["login".into(), "openrouter".into()], &|_| {}).await?;
                 let free = openrouter_free_models().await?;
                 if free.is_empty() {
@@ -423,7 +722,7 @@ pub async fn picker(plain: bool) -> Result<Candidate> {
                 save_candidate(&c)?;
                 Ok(c)
             }
-            4 => {
+            5 => {
                 println!(
                     "Create a free key at https://aistudio.google.com/apikey, then paste it below."
                 );

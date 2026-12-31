@@ -98,6 +98,8 @@ Detection prefers an explicit Chanto default, then a Codex model with Chanto cre
 
 Don't use the free hosted options on code you can't share.
 
+**Custom providers.** The picker's **Custom provider** choice asks for a name, the API kind (`openai`, `anthropic` or `openai-responses`), the endpoint base URL, an optional API key and optional extra headers, then lists the endpoint's models to pick a default (or lets you type one). It writes the `[providers.<name>]` section to `~/.chanto/config.toml` and makes `<name>/<model>` the default model; see [Hosted models](#hosted-models) for the fields.
+
 ```sh
 chanto setup                         # rerun the picker
 chanto setup --plain                 # numbered prompt
