@@ -605,12 +605,24 @@ fn zdr_comes_from_config_and_cmd_zdr_overrides_it() {
     let result = (|| -> anyhow::Result<()> {
         let (cfg, _) = Config::load(&d, false)?;
         assert_eq!(cfg.zdr, Some(true));
-        unsafe { std::env::set_var("CMD_ZDR", "0") };
+        for (v, want) in [("1", true), ("yes", true), ("0", false), ("off", false)] {
+            unsafe { std::env::set_var("CMD_ZDR", v) };
+            let (cfg, _) = Config::load(&d, false)?;
+            assert_eq!(cfg.zdr, Some(want), "CMD_ZDR={v}");
+            assert_eq!(
+                cfg.origins.get("zdr").map(|p| p.display().to_string()),
+                Some("env:CMD_ZDR".into()),
+                "CMD_ZDR={v}"
+            );
+        }
+        // Anything else says so and leaves the config's own answer alone.
+        unsafe { std::env::set_var("CMD_ZDR", "maybe") };
         let (cfg, _) = Config::load(&d, false)?;
-        assert_eq!(cfg.zdr, Some(false));
-        assert_eq!(
-            cfg.origins.get("zdr").map(|p| p.display().to_string()),
-            Some("env:CMD_ZDR".into())
+        assert_eq!(cfg.zdr, Some(true));
+        assert!(
+            cfg.diagnostics.iter().any(|s| s.contains("CMD_ZDR=maybe")),
+            "{:?}",
+            cfg.diagnostics
         );
         Ok(())
     })();

@@ -1482,6 +1482,38 @@ fn zdr_header_is_optional_and_only_for_commandcode() {
     assert!(other.headers.is_empty());
 }
 
+/// Turning ZDR off again takes the header out of a request that already has
+/// it, and the request still carries the session id.
+#[tokio::test]
+async fn zdr_can_be_turned_back_off_before_the_request() {
+    let reply = chat_sse(&[json!({
+        "choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}]
+    })]);
+    let (base, seen) = serve(vec![(200, reply)]).await;
+    let mut p = Provider::new(
+        ProviderKind::Openai,
+        "https://api.commandcode.ai/provider/v1",
+        Some("k".into()),
+        1000,
+    );
+    p.with_session_id(Some("ses_conversation"));
+    p.with_zdr(true);
+    p.with_zdr(false);
+    p.base_url = format!("{base}/provider/v1");
+    p.chat(
+        &chat_req("deepseek/deepseek-v4-flash", vec![Message::user("hi")]),
+        &mut |_| {},
+    )
+    .await
+    .unwrap();
+    let head = seen.lock().unwrap().headers[0].to_ascii_lowercase();
+    assert!(
+        head.contains("commandcode-session-id: ses_conversation"),
+        "{head}"
+    );
+    assert!(!head.contains("x-cmd-zdr"), "{head}");
+}
+
 #[tokio::test]
 async fn a_models_url_lists_openai_and_cloud_shapes() {
     // OpenCode Go answers with OpenAI's `{"object":"list","data":[…]}`, while
