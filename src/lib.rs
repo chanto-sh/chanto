@@ -2675,6 +2675,9 @@ pub async fn run() {
                 cfg.api_key = cfg.api_key.map(|_| "<redacted>".into());
                 for p in cfg.providers.values_mut() {
                     p.api_key = p.api_key.take().map(|_| "<redacted>".into());
+                    for v in p.headers.values_mut() {
+                        *v = "<redacted>".into();
+                    }
                 }
                 for s in cfg.mcp_servers.values_mut() {
                     for v in s.env.values_mut().chain(s.headers.values_mut()) {

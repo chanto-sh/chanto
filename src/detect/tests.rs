@@ -595,6 +595,7 @@ fn cloud_credentials_are_suggested_after_local_models_and_checked_by_doctor() {
             base_url: "http://studio:8082/v1".into(),
             api_key: None,
             num_ctx: None,
+            headers: Default::default(),
             cloud: Default::default(),
         },
     );

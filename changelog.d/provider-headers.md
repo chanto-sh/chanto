@@ -1,0 +1,1 @@
+- **Custom provider headers.** A `[providers.<name>]` section takes a `headers` table of extra HTTP headers sent with every model request to that provider, so an API that needs a header Chanto doesn't send itself can be used without native support. A custom header replaces Chanto's own of the same name.

@@ -1394,6 +1394,7 @@ async fn commandcode_sends_the_conversation_session_id() {
         })]);
         let (base, seen) = serve(vec![(200, reply)]).await;
         p.with_session_id(Some("ses_conversation"));
+        p.with_zdr(true);
         p.base_url = format!("{base}/provider/v1");
         let r = p
             .chat(
@@ -1408,6 +1409,7 @@ async fn commandcode_sends_the_conversation_session_id() {
             head.contains("commandcode-session-id: ses_conversation"),
             "{head}"
         );
+        assert!(head.contains("x-cmd-zdr: 1"), "{head}");
         assert!(
             head.contains("authorization: bearer cmd_sk_test")
                 && head.contains("user-agent: chanto/"),
@@ -1429,6 +1431,7 @@ async fn commandcode_sends_the_conversation_session_id() {
             head.contains("commandcode-session-id: ses_conversation"),
             "{head}"
         );
+        assert!(head.contains("x-cmd-zdr: 1"), "{head}");
         // A custom [providers.*] section at the same address gets the header too.
         let mut custom = Provider::new(
             ProviderKind::Openai,
@@ -1439,7 +1442,10 @@ async fn commandcode_sends_the_conversation_session_id() {
         custom.with_session_id(Some("ses_custom"));
         assert_eq!(
             custom.headers[0],
-            ("CommandCode-Session-Id", "ses_custom".to_string())
+            (
+                "CommandCode-Session-Id".to_string(),
+                "ses_custom".to_string()
+            )
         );
     };
     let result = futures::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(result)).await;
@@ -1453,6 +1459,160 @@ async fn commandcode_sends_the_conversation_session_id() {
     if let Err(e) = result {
         std::panic::resume_unwind(e);
     }
+}
+
+#[test]
+fn zdr_header_is_optional_and_only_for_commandcode() {
+    let mut p = Provider::new(
+        ProviderKind::Openai,
+        "https://api.commandcode.ai/provider/v1",
+        Some("k".into()),
+        1000,
+    );
+    assert!(p.headers.is_empty());
+    p.with_zdr(true);
+    assert_eq!(p.headers, vec![("x-cmd-zdr".to_string(), "1".to_string())]);
+    p.with_zdr(false);
+    assert!(p.headers.is_empty());
+    // Another gateway never gets the header.
+    let mut other = Provider::new(
+        ProviderKind::Openai,
+        "https://openrouter.ai/api/v1",
+        Some("k".into()),
+        1000,
+    );
+    other.with_zdr(true);
+    assert!(other.headers.is_empty());
+}
+
+/// Turning ZDR off again takes the header out of a request that already has
+/// it, and the request still carries the session id.
+#[tokio::test]
+async fn zdr_can_be_turned_back_off_before_the_request() {
+    let reply = chat_sse(&[json!({
+        "choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}]
+    })]);
+    let (base, seen) = serve(vec![(200, reply)]).await;
+    let mut p = Provider::new(
+        ProviderKind::Openai,
+        "https://api.commandcode.ai/provider/v1",
+        Some("k".into()),
+        1000,
+    );
+    p.with_session_id(Some("ses_conversation"));
+    p.with_zdr(true);
+    p.with_zdr(false);
+    p.base_url = format!("{base}/provider/v1");
+    p.chat(
+        &chat_req("deepseek/deepseek-v4-flash", vec![Message::user("hi")]),
+        &mut |_| {},
+    )
+    .await
+    .unwrap();
+    let head = seen.lock().unwrap().headers[0].to_ascii_lowercase();
+    assert!(
+        head.contains("commandcode-session-id: ses_conversation"),
+        "{head}"
+    );
+    assert!(!head.contains("x-cmd-zdr"), "{head}");
+}
+
+/// A `[providers.<name>]` section's `headers` reach both an OpenAI-compatible
+/// and an Anthropic request, and a header of the same name replaces the one
+/// Chanto would have sent itself.
+#[tokio::test]
+async fn provider_section_headers_reach_openai_and_anthropic_requests() {
+    let reply = chat_sse(&[json!({
+        "choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}]
+    })]);
+    let (base, seen) = serve(vec![(200, reply)]).await;
+    let pc = crate::config::ProviderConfig {
+        kind: ProviderKind::Openai,
+        base_url: format!("{base}/provider/v1"),
+        api_key: Some("k".into()),
+        headers: [
+            ("X-Custom".to_string(), "yes".to_string()),
+            ("Authorization".to_string(), "Token custom".to_string()),
+        ]
+        .into_iter()
+        .collect(),
+        ..Default::default()
+    };
+    pc.provider(1000)
+        .chat(&chat_req("m", vec![Message::user("hi")]), &mut |_| {})
+        .await
+        .unwrap();
+    let head = seen.lock().unwrap().headers[0].to_ascii_lowercase();
+    assert!(head.contains("x-custom: yes"), "{head}");
+    assert!(head.contains("authorization: token custom"), "{head}");
+    assert!(!head.contains("authorization: bearer"), "{head}");
+
+    let anth = sse(&[
+        (
+            "message_start",
+            json!({"type": "message_start", "message": {"usage": {"input_tokens": 1, "output_tokens": 1}}}),
+        ),
+        (
+            "content_block_start",
+            json!({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
+        ),
+        (
+            "content_block_delta",
+            json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "ok"}}),
+        ),
+        (
+            "message_delta",
+            json!({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 1}}),
+        ),
+        ("message_stop", json!({"type": "message_stop"})),
+    ]);
+    let (base, seen) = serve(vec![(200, anth)]).await;
+    let pc = crate::config::ProviderConfig {
+        kind: ProviderKind::Anthropic,
+        base_url: base.clone(),
+        api_key: Some("k".into()),
+        headers: [("X-Custom".to_string(), "yes".to_string())]
+            .into_iter()
+            .collect(),
+        ..Default::default()
+    };
+    pc.provider(1000)
+        .chat(
+            &chat_req("claude-opus-5-5", vec![Message::user("hi")]),
+            &mut |_| {},
+        )
+        .await
+        .unwrap();
+    let head = seen.lock().unwrap().headers[0].to_ascii_lowercase();
+    assert!(head.contains("x-custom: yes"), "{head}");
+    assert!(head.contains("x-api-key: k"), "{head}");
+}
+
+/// A configured `CommandCode-Session-Id` is replaced by the conversation's
+/// own session id, so the gateway sees just one.
+#[test]
+fn a_configured_session_header_is_replaced_by_the_conversations_id() {
+    let pc = crate::config::ProviderConfig {
+        kind: ProviderKind::Openai,
+        base_url: "https://api.commandcode.ai/provider/v1".into(),
+        headers: [
+            ("CommandCode-Session-Id".to_string(), "fixed".to_string()),
+            ("X-Custom".to_string(), "yes".to_string()),
+        ]
+        .into_iter()
+        .collect(),
+        ..Default::default()
+    };
+    let mut p = pc.provider(1000);
+    p.with_session_id(Some("ses_conversation"));
+    let ids: Vec<_> = p
+        .headers
+        .iter()
+        .filter(|(k, _)| k.eq_ignore_ascii_case("CommandCode-Session-Id"))
+        .collect();
+    assert_eq!(ids.len(), 1, "{:?}", p.headers);
+    assert_eq!(ids[0].1, "ses_conversation");
+    assert!(p.headers.iter().any(|(k, v)| k == "X-Custom" && v == "yes"));
 }
 
 #[tokio::test]

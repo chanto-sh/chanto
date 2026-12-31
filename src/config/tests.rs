@@ -203,13 +203,15 @@ fn provider_without_kind_and_a_v1_url_is_openai() {
     std::fs::create_dir_all(d.join(".chanto")).unwrap();
     std::fs::write(
         d.join(".chanto/config.toml"),
-        "[providers.proxy]\nbase_url = \"http://localhost:4000/v1/\"\n[providers.box]\nbase_url = \"http://gpu-box:11434\"\n[providers.vllm]\nkind = \"anthropic\"\nbase_url = \"http://h/v1\"\n",
+        "[providers.proxy]\nbase_url = \"http://localhost:4000/v1/\"\n[providers.box]\nbase_url = \"http://gpu-box:11434\"\n[providers.vllm]\nkind = \"anthropic\"\nbase_url = \"http://h/v1\"\nheaders = { \"X-Custom\" = \"yes\", Authorization = \"Token abc\" }\n",
     )
     .unwrap();
     let (cfg, _) = Config::load(&d, true).unwrap();
     assert_eq!(cfg.providers["proxy"].kind, ProviderKind::Openai);
     assert_eq!(cfg.providers["box"].kind, ProviderKind::Ollama);
     assert_eq!(cfg.providers["vllm"].kind, ProviderKind::Anthropic);
+    assert_eq!(cfg.providers["vllm"].headers["X-Custom"], "yes");
+    assert_eq!(cfg.providers["vllm"].headers["Authorization"], "Token abc");
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -585,4 +587,57 @@ fn model_sizes_come_from_the_name() {
     assert_eq!(model_billions("deepseek-flash"), None);
     assert_eq!(model_billions("gemma-3n-e2b"), None);
     assert_eq!(model_billions("qwen3-30b-a3b"), Some(30.0));
+}
+
+#[test]
+fn zdr_comes_from_config_and_cmd_zdr_overrides_it() {
+    let _home_lock = crate::compat::TEST_HOME_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let d = std::env::temp_dir().join(format!("chanto-cfg-zdr-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(d.join(".chanto")).unwrap();
+    std::fs::write(d.join(".chanto/config.toml"), "zdr = true\n").unwrap();
+    unsafe { std::env::set_var("CHANTO_COMPAT_HOME", d.join("home")) };
+    let saved_home = std::env::var_os("CHANTO_HOME");
+    let saved_zdr = std::env::var_os("CMD_ZDR");
+    unsafe {
+        std::env::set_var("CHANTO_HOME", d.join(".chanto"));
+        std::env::remove_var("CMD_ZDR");
+    }
+    let result = (|| -> anyhow::Result<()> {
+        let (cfg, _) = Config::load(&d, false)?;
+        assert_eq!(cfg.zdr, Some(true));
+        for (v, want) in [("1", true), ("yes", true), ("0", false), ("off", false)] {
+            unsafe { std::env::set_var("CMD_ZDR", v) };
+            let (cfg, _) = Config::load(&d, false)?;
+            assert_eq!(cfg.zdr, Some(want), "CMD_ZDR={v}");
+            assert_eq!(
+                cfg.origins.get("zdr").map(|p| p.display().to_string()),
+                Some("env:CMD_ZDR".into()),
+                "CMD_ZDR={v}"
+            );
+        }
+        // Anything else says so and leaves the config's own answer alone.
+        unsafe { std::env::set_var("CMD_ZDR", "maybe") };
+        let (cfg, _) = Config::load(&d, false)?;
+        assert_eq!(cfg.zdr, Some(true));
+        assert!(
+            cfg.diagnostics.iter().any(|s| s.contains("CMD_ZDR=maybe")),
+            "{:?}",
+            cfg.diagnostics
+        );
+        Ok(())
+    })();
+    unsafe {
+        match saved_home {
+            Some(home) => std::env::set_var("CHANTO_HOME", home),
+            None => std::env::remove_var("CHANTO_HOME"),
+        }
+        match saved_zdr {
+            Some(v) => std::env::set_var("CMD_ZDR", v),
+            None => std::env::remove_var("CMD_ZDR"),
+        }
+    }
+    let _ = std::fs::remove_dir_all(&d);
+    result.unwrap();
 }

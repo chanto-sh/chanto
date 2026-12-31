@@ -647,6 +647,7 @@ apply_patch_tool = false            # offer the apply_patch tool to models (it's
 primer = true                       # first turn: list the project's files and attach small files the request names
 think = true                        # if reasoning starts repeating itself, that step is retried without thinking
 effort = "high"                     # reasoning effort: low | medium | high | xhigh | max | ultra (default: the provider's). Also --effort, /effort, /think <level>
+zdr = true                          # Command Code: request zero data retention (x-cmd-zdr: 1); CMD_ZDR=1 overrides
 mode = "default"
 input_border = "block"              # TUI frames: block (default; thin, can't leave gaps) | line (rounded outline) | solid
 theme = "auto"                      # auto | dark | light | dracula | nord | solarized-dark | gruvbox | colorblind | ~/.chanto/themes/<name>.toml
@@ -698,6 +699,11 @@ base_url = "http://localhost:1234/v1"
 
 [providers.claude]                  # model = "claude/claude-opus-5-5"
 kind = "anthropic"                  # key from api_key or ANTHROPIC_API_KEY
+
+[providers.custom]                  # any provider with its own endpoint
+kind = "openai"
+base_url = "https://api.example.com/v1"
+headers = { "X-API-Version" = "2" } # extra HTTP headers sent with every request
 
 [sandbox]
 enabled = true                      # on by default: Bash writes limited to project + temp/caches
@@ -1712,7 +1718,7 @@ Environment overrides: `CHANTO_MODEL`, `CHANTO_BASE_URL`, `CHANTO_PROVIDER`, `CH
 | `openai-responses` | OpenAI Responses API | `https://api.openai.com/v1` | `api_key` or `OPENAI_API_KEY` |
 | `bedrock`, `vertex`, `azure`, `foundry` | Cloud platforms, see [Cloud providers](#cloud-providers-bedrock-vertex-ai-azure) | from region, project or resource | the cloud's credentials |
 
-A `[providers.<name>]` section without `kind` is `ollama`, unless its `base_url` ends in `/v1`: then it's `openai`. If the server answers in the other format (Server-Sent Events or `choices` to the Ollama provider, Ollama's NDJSON to the OpenAI one), the error says so and names the `provider`/`kind` to set.
+A `[providers.<name>]` section without `kind` is `ollama`, unless its `base_url` ends in `/v1`: then it's `openai`. If the server answers in the other format (Server-Sent Events or `choices` to the Ollama provider, Ollama's NDJSON to the OpenAI one), the error says so and names the `provider`/`kind` to set. A section may also set `headers`, a table of extra HTTP headers sent with every model request to that provider (`headers = { "X-API-Version" = "2" }`), for an API that wants a header Chanto doesn't send itself; a custom header replaces Chanto's own of the same name.
 
 Built-in providers need no `[providers]` section: `chanto providers` lists them (Anthropic, OpenAI, your ChatGPT plan, OpenRouter, Gemini, DeepSeek, xAI, Mistral, Groq, Cerebras, Together, Fireworks, Moonshot, Z.ai, MiniMax, DashScope, Hugging Face, NVIDIA, Vercel AI Gateway, OpenCode Zen, OpenCode Go, Command Code, Baseten, Perplexity, Cohere, DeepInfra, Nebius, SambaNova, SiliconFlow, Upstage, AI21, Inception, Requesty, Venice, Chutes, Nano-GPT, Scaleway, DigitalOcean, Weights & Biases, OVHcloud, Crusoe, Morph, Poe, StepFun, Volcengine (Doubao), Xiaomi MiMo, Ollama Cloud, the coding plans, the cloud platforms and [Chanto cloud](#models-through-chanto-cloud)) and whether you're logged in. Each works with its key variable (`GEMINI_API_KEY`, `GROQ_API_KEY`, …) or `chanto login <provider>`. With `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` set, the provider names `anthropic` and `openai` work without any config. For example, `chanto -m anthropic/claude-opus-5-5`, `subagent_model = "anthropic/claude-haiku-5-5"` or `/model openai/gpt-6.1-sol`. To use one as the default provider, set `provider = "anthropic"` and `model = "claude-opus-5-5"`.
 
@@ -1747,7 +1753,7 @@ For example, `chanto login kimi-coding`, then `chanto -m kimi-coding/kimi-for-co
 
 OpenCode's Go plan is built in as `opencode-go`, separate from the pay-as-you-go `opencode-zen` provider because the two are served from different addresses. It takes the same Console API key (`OPENCODE_API_KEY` or `chanto login opencode-go`) and speaks OpenAI-compatible chat; Chanto sends the per-conversation `x-opencode-session` header Go requires. Use it with `chanto -m opencode-go/<model>`, and `/models` lists the plan's models. A key from a workspace without a Go subscription is billed to its balance instead.
 
-Command Code's Provider API is built in as `commandcode` at `https://api.commandcode.ai/provider/v1`. It takes the Command Code API key (`CMD_API_KEY` or `chanto login commandcode`) and speaks OpenAI-compatible chat; Chanto sends the per-conversation `CommandCode-Session-Id` header the API requires. Use it with `chanto -m commandcode/<model>` (for example `commandcode/deepseek/deepseek-v4-flash`), and `/models` lists the account's models. GOAT, Pro, Max and Team plans include API access; the Go plan works only in Command Code. Claude models are served only on the Anthropic Messages endpoint, so for those add a `[providers.commandcode-anthropic]` section with `kind = "anthropic"` and `base_url = "https://api.commandcode.ai/provider"` and its own key, then use `commandcode-anthropic/<claude-model>`.
+Command Code's Provider API is built in as `commandcode` at `https://api.commandcode.ai/provider/v1`. It takes the Command Code API key (`CMD_API_KEY` or `chanto login commandcode`) and speaks OpenAI-compatible chat; Chanto sends the per-conversation `CommandCode-Session-Id` header the API requires. Use it with `chanto -m commandcode/<model>` (for example `commandcode/deepseek/deepseek-v4-flash`), and `/models` lists the account's models. GOAT, Pro, Max and Team plans include API access; the Go plan works only in Command Code. Claude models are served only on the Anthropic Messages endpoint, so for those add a `[providers.commandcode-anthropic]` section with `kind = "anthropic"` and `base_url = "https://api.commandcode.ai/provider"` and its own key, then use `commandcode-anthropic/<claude-model>`. To enforce zero data retention, set `zdr = true` in the config (or `CMD_ZDR=1` in the environment, which overrides it); Chanto then sends `x-cmd-zdr: 1` on Command Code model requests, and a model with no ZDR-capable upstream fails with a 422 rather than falling back.
 
 ### Usage and provider errors
 
