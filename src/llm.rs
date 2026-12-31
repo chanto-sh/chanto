@@ -376,11 +376,17 @@ pub struct Provider {
     http: reqwest::Client,
 }
 
+/// Command Code's Provider API, which takes the session-id and zero-data-
+/// retention headers below.
+fn is_commandcode(base_url: &str) -> bool {
+    base_url.contains("api.commandcode.ai/provider")
+}
+
 /// The session-id header a gateway requires, by the endpoint it's served from.
 fn session_header_for(base_url: &str) -> Option<&'static str> {
     if base_url.contains("opencode.ai/inference/go") {
         Some("x-opencode-session")
-    } else if base_url.contains("api.commandcode.ai/provider") {
+    } else if is_commandcode(base_url) {
         Some("CommandCode-Session-Id")
     } else {
         None
@@ -515,6 +521,18 @@ impl Provider {
             });
         self.headers.retain(|(k, _)| *k != header);
         self.headers.push((header, id));
+    }
+
+    /// Ask Command Code for zero data retention (`x-cmd-zdr: 1`) on every
+    /// request. Other providers have no such switch, so it's ignored there.
+    pub fn with_zdr(&mut self, on: bool) {
+        if !is_commandcode(&self.base_url) {
+            return;
+        }
+        self.headers.retain(|(k, _)| *k != "x-cmd-zdr");
+        if on {
+            self.headers.push(("x-cmd-zdr", "1".into()));
+        }
     }
 
     /// A response's body, read with this provider's first-byte and stream idle limits.

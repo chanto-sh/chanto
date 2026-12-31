@@ -7297,3 +7297,31 @@ async fn a_full_window_tells_the_model_about_it() {
     );
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn zdr_is_requested_only_from_command_code() {
+    let dir = tmpdir("zdr");
+    let env = make_env_with("http://127.0.0.1:1/v1", &dir, Mode::Default, 1000, |cfg| {
+        cfg.zdr = Some(true);
+        cfg.providers.insert(
+            "commandcode".into(),
+            crate::config::ProviderConfig {
+                kind: ProviderKind::Openai,
+                base_url: "https://api.commandcode.ai/provider/v1".into(),
+                api_key: Some("k".into()),
+                ..Default::default()
+            },
+        );
+    });
+    let (p, model) = env.resolve("commandcode/deepseek/deepseek-v4-flash");
+    assert_eq!(model, "deepseek/deepseek-v4-flash");
+    assert!(
+        p.headers.iter().any(|(k, v)| *k == "x-cmd-zdr" && v == "1"),
+        "{:?}",
+        p.headers
+    );
+    // The default provider isn't Command Code, so it gets no ZDR header.
+    let (p, _) = env.resolve("mock");
+    assert!(p.headers.iter().all(|(k, _)| *k != "x-cmd-zdr"));
+    let _ = std::fs::remove_dir_all(dir);
+}

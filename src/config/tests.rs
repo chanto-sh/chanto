@@ -586,3 +586,44 @@ fn model_sizes_come_from_the_name() {
     assert_eq!(model_billions("gemma-3n-e2b"), None);
     assert_eq!(model_billions("qwen3-30b-a3b"), Some(30.0));
 }
+
+#[test]
+fn zdr_comes_from_config_and_cmd_zdr_overrides_it() {
+    let _home_lock = crate::compat::TEST_HOME_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let d = std::env::temp_dir().join(format!("chanto-cfg-zdr-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(d.join(".chanto")).unwrap();
+    std::fs::write(d.join(".chanto/config.toml"), "zdr = true\n").unwrap();
+    unsafe { std::env::set_var("CHANTO_COMPAT_HOME", d.join("home")) };
+    let saved_home = std::env::var_os("CHANTO_HOME");
+    let saved_zdr = std::env::var_os("CMD_ZDR");
+    unsafe {
+        std::env::set_var("CHANTO_HOME", d.join(".chanto"));
+        std::env::remove_var("CMD_ZDR");
+    }
+    let result = (|| -> anyhow::Result<()> {
+        let (cfg, _) = Config::load(&d, false)?;
+        assert_eq!(cfg.zdr, Some(true));
+        unsafe { std::env::set_var("CMD_ZDR", "0") };
+        let (cfg, _) = Config::load(&d, false)?;
+        assert_eq!(cfg.zdr, Some(false));
+        assert_eq!(
+            cfg.origins.get("zdr").map(|p| p.display().to_string()),
+            Some("env:CMD_ZDR".into())
+        );
+        Ok(())
+    })();
+    unsafe {
+        match saved_home {
+            Some(home) => std::env::set_var("CHANTO_HOME", home),
+            None => std::env::remove_var("CHANTO_HOME"),
+        }
+        match saved_zdr {
+            Some(v) => std::env::set_var("CMD_ZDR", v),
+            None => std::env::remove_var("CMD_ZDR"),
+        }
+    }
+    let _ = std::fs::remove_dir_all(&d);
+    result.unwrap();
+}

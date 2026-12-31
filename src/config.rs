@@ -43,6 +43,9 @@ pub struct Config {
     pub think: Option<bool>,
     /// Reasoning effort: low | medium | high | xhigh | max | ultra (unset: the provider's default).
     pub effort: Option<String>,
+    /// Ask Command Code for zero data retention (`x-cmd-zdr: 1`) on model
+    /// requests; `CMD_ZDR` overrides. Other providers ignore it.
+    pub zdr: Option<bool>,
     /// Show streamed reasoning in the terminal.
     pub show_thinking: Option<bool>,
     /// Interactive view: "fullscreen" (default) or "inline" (output goes to the
@@ -1591,6 +1594,23 @@ impl Config {
         {
             cfg.provider = k;
         }
+        if let Ok(v) = std::env::var("CMD_ZDR") {
+            match v.trim().to_ascii_lowercase().as_str() {
+                "1" | "true" | "yes" | "on" => {
+                    cfg.zdr = Some(true);
+                    cfg.origins
+                        .insert("zdr".into(), PathBuf::from("env:CMD_ZDR"));
+                }
+                "0" | "false" | "no" | "off" | "" => {
+                    cfg.zdr = Some(false);
+                    cfg.origins
+                        .insert("zdr".into(), PathBuf::from("env:CMD_ZDR"));
+                }
+                _ => cfg
+                    .diagnostics
+                    .push(format!("CMD_ZDR={v} isn't 1 or 0; ignoring it")),
+            }
+        }
         // A cloud run's own checks (`checks` on the run or its agent), one per
         // line; set but blank turns verified mode off (`setup_session`).
         if let Ok(v) = std::env::var(chanto_proto::runs::CHECKS_ENV) {
@@ -1676,6 +1696,7 @@ impl Config {
             temperature,
             think,
             effort,
+            zdr,
             show_thinking,
             tui,
             mode,
@@ -1937,6 +1958,7 @@ provider = "ollama"             # "ollama" (native API), "openai" (any OpenAI-co
 num_ctx = 32768                 # context window requested from the server
 think = true                    # enable reasoning for models that support it
 # effort = "high"               # reasoning effort: low | medium | high | xhigh | max | ultra
+# zdr = true                    # Command Code: request zero data retention (x-cmd-zdr: 1); CMD_ZDR=1 overrides
 show_thinking = true
 # tui = "inline"                # draw inline: output goes to the terminal's scrollback (default: fullscreen)
 mode = "default"                # default | acceptEdits | plan | auto | bypassPermissions

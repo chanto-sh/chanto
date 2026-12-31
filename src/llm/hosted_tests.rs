@@ -1394,6 +1394,7 @@ async fn commandcode_sends_the_conversation_session_id() {
         })]);
         let (base, seen) = serve(vec![(200, reply)]).await;
         p.with_session_id(Some("ses_conversation"));
+        p.with_zdr(true);
         p.base_url = format!("{base}/provider/v1");
         let r = p
             .chat(
@@ -1408,6 +1409,7 @@ async fn commandcode_sends_the_conversation_session_id() {
             head.contains("commandcode-session-id: ses_conversation"),
             "{head}"
         );
+        assert!(head.contains("x-cmd-zdr: 1"), "{head}");
         assert!(
             head.contains("authorization: bearer cmd_sk_test")
                 && head.contains("user-agent: chanto/"),
@@ -1429,6 +1431,7 @@ async fn commandcode_sends_the_conversation_session_id() {
             head.contains("commandcode-session-id: ses_conversation"),
             "{head}"
         );
+        assert!(head.contains("x-cmd-zdr: 1"), "{head}");
         // A custom [providers.*] section at the same address gets the header too.
         let mut custom = Provider::new(
             ProviderKind::Openai,
@@ -1453,6 +1456,30 @@ async fn commandcode_sends_the_conversation_session_id() {
     if let Err(e) = result {
         std::panic::resume_unwind(e);
     }
+}
+
+#[test]
+fn zdr_header_is_optional_and_only_for_commandcode() {
+    let mut p = Provider::new(
+        ProviderKind::Openai,
+        "https://api.commandcode.ai/provider/v1",
+        Some("k".into()),
+        1000,
+    );
+    assert!(p.headers.is_empty());
+    p.with_zdr(true);
+    assert_eq!(p.headers, vec![("x-cmd-zdr", "1".to_string())]);
+    p.with_zdr(false);
+    assert!(p.headers.is_empty());
+    // Another gateway never gets the header.
+    let mut other = Provider::new(
+        ProviderKind::Openai,
+        "https://openrouter.ai/api/v1",
+        Some("k".into()),
+        1000,
+    );
+    other.with_zdr(true);
+    assert!(other.headers.is_empty());
 }
 
 #[tokio::test]

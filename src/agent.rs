@@ -1094,6 +1094,7 @@ impl Env {
         p.accounting = Some(self.accounting.clone());
         let id = self.session_id();
         p.with_session_id(Some(&id));
+        p.with_zdr(self.config.zdr.unwrap_or(false));
         p
     }
 
@@ -1104,6 +1105,7 @@ impl Env {
         p.stream_idle = self.config.stream_idle();
         let id = self.session_id();
         p.with_session_id(Some(&id));
+        p.with_zdr(self.config.zdr.unwrap_or(false));
         if let Some((prefix, _)) = spec.split_once('/') {
             // Cloud platforms bill by platform, whatever the section is called.
             if let Some(id) = p.kind.cloud_id() {
