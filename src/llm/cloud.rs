@@ -134,29 +134,31 @@ impl Provider {
     }
 
     /// Auth headers for Vertex (OAuth bearer) and Azure (API key or Entra ID
-    /// bearer). `anthropic` picks Foundry's `x-api-key` over Azure's `api-key`.
+    /// bearer), plus this provider's own headers. `anthropic` picks Foundry's
+    /// `x-api-key` over Azure's `api-key`.
     pub(super) async fn cloud_auth_headers(
         &self,
         anthropic: bool,
-    ) -> Result<Vec<(&'static str, String)>> {
+    ) -> Result<Vec<(String, String)>> {
         let vars = self.vars();
-        if self.kind == ProviderKind::Vertex {
-            return Ok(vec![(
-                "authorization",
+        let auth: Vec<(String, String)> = if self.kind == ProviderKind::Vertex {
+            vec![(
+                "authorization".into(),
                 format!("Bearer {}", gcp::access_token(&vars).await?),
-            )]);
-        }
-        let key = self
-            .api_key
-            .clone()
-            .or_else(|| azure::env_key(self.kind == ProviderKind::Foundry, &vars).map(|(_, k)| k));
-        Ok(match key {
-            Some(k) => vec![(if anthropic { "x-api-key" } else { "api-key" }, k)],
-            None => vec![(
-                "authorization",
-                format!("Bearer {}", azure::entra_token(&vars).await?),
-            )],
-        })
+            )]
+        } else {
+            let key = self.api_key.clone().or_else(|| {
+                azure::env_key(self.kind == ProviderKind::Foundry, &vars).map(|(_, k)| k)
+            });
+            match key {
+                Some(k) => vec![(if anthropic { "x-api-key" } else { "api-key" }.into(), k)],
+                None => vec![(
+                    "authorization".into(),
+                    format!("Bearer {}", azure::entra_token(&vars).await?),
+                )],
+            }
+        };
+        Ok(merge_headers(auth, &self.headers))
     }
 
     /// Models for the picker. Bedrock lists what the account can call; Azure

@@ -154,7 +154,8 @@ fn the_login_is_saved_privately() {
     assert_eq!(p.base_url, "https://cloud.example/v1/model/anthropic");
     assert!(
         p.api_key.as_deref() == Some("crt_env")
-            && p.headers.contains(&("x-chanto-org", "acme".to_string()))
+            && p.headers
+                .contains(&("x-chanto-org".to_string(), "acme".to_string()))
     );
     // A server from the environment is held to the same rule as `--url`.
     unsafe { std::env::set_var("CHANTO_CLOUD_URL", "http://cloud.example") };

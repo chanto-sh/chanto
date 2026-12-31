@@ -203,13 +203,15 @@ fn provider_without_kind_and_a_v1_url_is_openai() {
     std::fs::create_dir_all(d.join(".chanto")).unwrap();
     std::fs::write(
         d.join(".chanto/config.toml"),
-        "[providers.proxy]\nbase_url = \"http://localhost:4000/v1/\"\n[providers.box]\nbase_url = \"http://gpu-box:11434\"\n[providers.vllm]\nkind = \"anthropic\"\nbase_url = \"http://h/v1\"\n",
+        "[providers.proxy]\nbase_url = \"http://localhost:4000/v1/\"\n[providers.box]\nbase_url = \"http://gpu-box:11434\"\n[providers.vllm]\nkind = \"anthropic\"\nbase_url = \"http://h/v1\"\nheaders = { \"X-Custom\" = \"yes\", Authorization = \"Token abc\" }\n",
     )
     .unwrap();
     let (cfg, _) = Config::load(&d, true).unwrap();
     assert_eq!(cfg.providers["proxy"].kind, ProviderKind::Openai);
     assert_eq!(cfg.providers["box"].kind, ProviderKind::Ollama);
     assert_eq!(cfg.providers["vllm"].kind, ProviderKind::Anthropic);
+    assert_eq!(cfg.providers["vllm"].headers["X-Custom"], "yes");
+    assert_eq!(cfg.providers["vllm"].headers["Authorization"], "Token abc");
     let _ = std::fs::remove_dir_all(&d);
 }
 

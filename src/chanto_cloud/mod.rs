@@ -81,7 +81,7 @@ fn provider_for(url: &str, token: &str, org: Option<String>, model: &str) -> cra
     p.billing_provider = Some(PROVIDER_ID.into());
     p.models_url = Some(format!("{url}/v1/gateway/models"));
     if let Some(org) = org {
-        p.headers.push(("x-chanto-org", org));
+        p.set_header("x-chanto-org", org);
     }
     p
 }

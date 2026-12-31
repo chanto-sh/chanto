@@ -533,6 +533,8 @@ pub struct ProviderConfig {
     pub base_url: String,
     pub api_key: Option<String>,
     pub num_ctx: Option<u32>,
+    /// Extra HTTP headers sent with every model request to this provider.
+    pub headers: BTreeMap<String, String>,
     /// Cloud platforms: `region`, `profile`, `project`, `resource`, `api_version`, `api`.
     #[serde(flatten)]
     pub cloud: crate::cloud::Settings,
@@ -566,13 +568,17 @@ impl ProviderConfig {
         } else {
             &self.base_url
         };
-        crate::llm::Provider::new(
+        let mut p = crate::llm::Provider::new(
             self.kind,
             url,
             self.api_key.clone(),
             self.num_ctx.unwrap_or(ctx),
         )
-        .with_cloud(self.cloud.clone())
+        .with_cloud(self.cloud.clone());
+        for (name, value) in &self.headers {
+            p.set_header(name, value.clone());
+        }
+        p
     }
 }
 
@@ -2035,6 +2041,7 @@ compact_threshold = 0.85
 # [providers.lmstudio]
 # kind = "openai"
 # base_url = "http://localhost:1234/v1"
+# headers = { "X-Custom" = "value" }   # extra HTTP headers sent with every request
 # [providers.llamacpp]
 # kind = "openai"
 # base_url = "http://localhost:8080/v1"

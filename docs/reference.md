@@ -700,6 +700,11 @@ base_url = "http://localhost:1234/v1"
 [providers.claude]                  # model = "claude/claude-opus-5-5"
 kind = "anthropic"                  # key from api_key or ANTHROPIC_API_KEY
 
+[providers.custom]                  # any provider with its own endpoint
+kind = "openai"
+base_url = "https://api.example.com/v1"
+headers = { "X-API-Version" = "2" } # extra HTTP headers sent with every request
+
 [sandbox]
 enabled = true                      # on by default: Bash writes limited to project + temp/caches
 auto_allow = true                   # auto mode: sandboxed commands skip the classifier
@@ -1713,7 +1718,7 @@ Environment overrides: `CHANTO_MODEL`, `CHANTO_BASE_URL`, `CHANTO_PROVIDER`, `CH
 | `openai-responses` | OpenAI Responses API | `https://api.openai.com/v1` | `api_key` or `OPENAI_API_KEY` |
 | `bedrock`, `vertex`, `azure`, `foundry` | Cloud platforms, see [Cloud providers](#cloud-providers-bedrock-vertex-ai-azure) | from region, project or resource | the cloud's credentials |
 
-A `[providers.<name>]` section without `kind` is `ollama`, unless its `base_url` ends in `/v1`: then it's `openai`. If the server answers in the other format (Server-Sent Events or `choices` to the Ollama provider, Ollama's NDJSON to the OpenAI one), the error says so and names the `provider`/`kind` to set.
+A `[providers.<name>]` section without `kind` is `ollama`, unless its `base_url` ends in `/v1`: then it's `openai`. If the server answers in the other format (Server-Sent Events or `choices` to the Ollama provider, Ollama's NDJSON to the OpenAI one), the error says so and names the `provider`/`kind` to set. A section may also set `headers`, a table of extra HTTP headers sent with every model request to that provider (`headers = { "X-API-Version" = "2" }`), for an API that wants a header Chanto doesn't send itself; a custom header replaces Chanto's own of the same name.
 
 Built-in providers need no `[providers]` section: `chanto providers` lists them (Anthropic, OpenAI, your ChatGPT plan, OpenRouter, Gemini, DeepSeek, xAI, Mistral, Groq, Cerebras, Together, Fireworks, Moonshot, Z.ai, MiniMax, DashScope, Hugging Face, NVIDIA, Vercel AI Gateway, OpenCode Zen, OpenCode Go, Command Code, Baseten, Perplexity, Cohere, DeepInfra, Nebius, SambaNova, SiliconFlow, Upstage, AI21, Inception, Requesty, Venice, Chutes, Nano-GPT, Scaleway, DigitalOcean, Weights & Biases, OVHcloud, Crusoe, Morph, Poe, StepFun, Volcengine (Doubao), Xiaomi MiMo, Ollama Cloud, the coding plans, the cloud platforms and [Chanto cloud](#models-through-chanto-cloud)) and whether you're logged in. Each works with its key variable (`GEMINI_API_KEY`, `GROQ_API_KEY`, …) or `chanto login <provider>`. With `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` set, the provider names `anthropic` and `openai` work without any config. For example, `chanto -m anthropic/claude-opus-5-5`, `subagent_model = "anthropic/claude-haiku-5-5"` or `/model openai/gpt-6.1-sol`. To use one as the default provider, set `provider = "anthropic"` and `model = "claude-opus-5-5"`.
 

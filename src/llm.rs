@@ -359,8 +359,9 @@ pub struct Provider {
     pub cloud: crate::cloud::Settings,
     /// Environment for cloud credential discovery (tests supply their own).
     cloud_vars: Option<std::sync::Arc<crate::cloud::Vars>>,
-    /// Sent with every request (Chanto cloud's `x-chanto-org`).
-    pub headers: Vec<(&'static str, String)>,
+    /// Sent with every request (Chanto cloud's `x-chanto-org`, a provider
+    /// section's `headers`, the session id and ZDR).
+    pub headers: Vec<(String, String)>,
     /// The header a gateway wants a per-conversation session id in, when it
     /// requires one (OpenCode Go, Command Code; see [`Provider::with_session_id`]).
     pub session_header: Option<&'static str>,
@@ -380,6 +381,25 @@ pub struct Provider {
 /// retention headers below.
 fn is_commandcode(base_url: &str) -> bool {
     base_url.contains("api.commandcode.ai/provider")
+}
+
+/// Add `extra` headers to `base`, each replacing any entry of the same name
+/// (case-insensitively).
+pub(super) fn merge_headers(
+    mut base: Vec<(String, String)>,
+    extra: &[(String, String)],
+) -> Vec<(String, String)> {
+    for (k, v) in extra {
+        if let Some(slot) = base
+            .iter_mut()
+            .find(|(name, _)| name.eq_ignore_ascii_case(k))
+        {
+            slot.1 = v.clone();
+        } else {
+            base.push((k.clone(), v.clone()));
+        }
+    }
+    base
 }
 
 /// The session-id header a gateway requires, by the endpoint it's served from.
@@ -519,8 +539,14 @@ impl Provider {
                     .get_or_init(|| format!("chanto-{}", uuid::Uuid::new_v4()))
                     .clone()
             });
-        self.headers.retain(|(k, _)| *k != header);
-        self.headers.push((header, id));
+        self.set_header(header, id);
+    }
+
+    /// Add a header sent with every request, replacing one of the same name
+    /// (case-insensitively).
+    pub fn set_header(&mut self, name: &str, value: impl Into<String>) {
+        self.headers.retain(|(k, _)| !k.eq_ignore_ascii_case(name));
+        self.headers.push((name.to_string(), value.into()));
     }
 
     /// Ask Command Code for zero data retention (`x-cmd-zdr: 1`) on every
@@ -529,9 +555,10 @@ impl Provider {
         if !is_commandcode(&self.base_url) {
             return;
         }
-        self.headers.retain(|(k, _)| *k != "x-cmd-zdr");
+        self.headers
+            .retain(|(k, _)| !k.eq_ignore_ascii_case("x-cmd-zdr"));
         if on {
-            self.headers.push(("x-cmd-zdr", "1".into()));
+            self.headers.push(("x-cmd-zdr".into(), "1".into()));
         }
     }
 
@@ -943,11 +970,7 @@ impl Provider {
     /// without a size, as DeepSeek's list does.
     async fn openai_model_info(&self, model: &str) -> Option<Option<u64>> {
         let key = self.bearer().await.ok().flatten();
-        let extra: Vec<(String, String)> = self
-            .headers
-            .iter()
-            .map(|(k, v)| ((*k).to_string(), v.clone()))
-            .collect();
+        let extra = self.headers.clone();
         let get = |url: String| {
             let mut rb = self
                 .http
@@ -1019,13 +1042,9 @@ impl Provider {
         &self,
         url: &str,
         body: &Value,
-        headers: &[(&str, String)],
+        headers: &[(String, String)],
     ) -> Result<reqwest::Response> {
-        let headers: Vec<(String, String)> = headers
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.clone()))
-            .collect();
-        self.post_bytes_retrying(url, serde_json::to_vec(body)?, &headers)
+        self.post_bytes_retrying(url, serde_json::to_vec(body)?, headers)
             .await
     }
 
@@ -1368,19 +1387,22 @@ impl Provider {
         }
     }
 
-    /// Authentication headers for OpenAI-style requests.
-    pub(crate) async fn auth_headers(&self) -> Result<Vec<(&'static str, String)>> {
+    /// Authentication headers for OpenAI-style requests, plus this provider's
+    /// own headers.
+    pub(crate) async fn auth_headers(&self) -> Result<Vec<(String, String)>> {
         match self.kind {
             ProviderKind::Vertex | ProviderKind::Azure | ProviderKind::Foundry => {
                 self.cloud_auth_headers(false).await
             }
-            _ => Ok(self
-                .bearer()
-                .await?
-                .map(|k| ("authorization", format!("Bearer {k}")))
-                .into_iter()
-                .chain(self.headers.iter().cloned())
-                .collect()),
+            _ => {
+                let auth: Vec<(String, String)> = self
+                    .bearer()
+                    .await?
+                    .map(|k| ("authorization".to_string(), format!("Bearer {k}")))
+                    .into_iter()
+                    .collect();
+                Ok(merge_headers(auth, &self.headers))
+            }
         }
     }
 

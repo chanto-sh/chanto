@@ -293,13 +293,13 @@ impl Provider {
         format!("{}/v1/{path}", self.base_url.trim_end_matches("/v1"))
     }
 
-    fn anthropic_headers(&self) -> Vec<(&'static str, String)> {
-        let mut h = vec![("anthropic-version", "2023-06-01".to_string())];
+    fn anthropic_headers(&self) -> Vec<(String, String)> {
+        let mut h: Vec<(String, String)> =
+            vec![("anthropic-version".into(), "2023-06-01".to_string())];
         if let Some(k) = &self.api_key {
-            h.push(("x-api-key", k.clone()));
+            h.push(("x-api-key".into(), k.clone()));
         }
-        h.extend(self.headers.iter().cloned());
-        h
+        merge_headers(h, &self.headers)
     }
 
     fn anthropic_get(&self, url: String) -> reqwest::RequestBuilder {
@@ -366,8 +366,8 @@ impl Provider {
                 )
             }
             ProviderKind::Foundry => {
-                let mut h = self.cloud_auth_headers(true).await?;
-                h.push(("anthropic-version", "2023-06-01".into()));
+                let h = self.cloud_auth_headers(true).await?;
+                let h = merge_headers(h, &[("anthropic-version".into(), "2023-06-01".into())]);
                 (self.foundry_anthropic_url().await?, h)
             }
             _ => (self.anthropic_url("messages"), self.anthropic_headers()),
