@@ -586,7 +586,7 @@ jobs:
             echo "name=${SITE_REPOSITORY#*/}" >> "$GITHUB_OUTPUT"
           fi
       # repository_dispatch needs contents: write on the benchmarks repository.
-      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         id: bench-token
         continue-on-error: true
         with:
@@ -618,7 +618,7 @@ jobs:
             exit 1
           fi
       # workflow_dispatch needs actions: write on the website's repository.
-      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         id: site-token
         if: steps.site.outputs.name != ''
         continue-on-error: true
