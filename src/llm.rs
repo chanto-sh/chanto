@@ -337,6 +337,14 @@ pub fn builtin_provider(name: &str, model: &str) -> Option<Provider> {
     // Billed as this provider, not another catalog entry at the same address
     // (a MiniMax plan key isn't charged MiniMax's per-token rates).
     p.billing_provider = Some(h.id.to_string());
+    if h.id == "vercel"
+        && crate::auth::get(h.id).is_none()
+        && crate::providers::env_key(h).is_some_and(|(name, _)| name == "VERCEL_OIDC_TOKEN")
+    {
+        // Vercel rotates OIDC tokens, so read the current one per request
+        // instead of pinning what the environment held at startup.
+        p.token_env = Some("VERCEL_OIDC_TOKEN");
+    }
     if h.id == "opencode-go" {
         // Its OpenAI route is `/openai/v1`, but the model list lives at `/v1`.
         p.models_url = Some("https://opencode.ai/inference/go/v1/models".into());
@@ -351,6 +359,9 @@ pub struct Provider {
     pub api_key: Option<String>,
     /// Provider id whose browser login supplies the token (see auth.rs).
     pub login: Option<String>,
+    /// Environment variable read fresh for each request's bearer token, for
+    /// a credential that rotates (Vercel's OIDC token).
+    pub token_env: Option<&'static str>,
     pub num_ctx: u32,
     pub keep_alive: Option<String>,
     pub accounting: Option<std::sync::Arc<crate::cost::Accounting>>,
@@ -406,7 +417,15 @@ impl Provider {
     pub async fn bearer(&self) -> Result<Option<String>> {
         match &self.login {
             Some(id) => Ok(Some(crate::auth::token(id).await?)),
-            None => Ok(self.api_key.clone()),
+            None => {
+                if let Some(name) = self.token_env
+                    && let Ok(v) = std::env::var(name)
+                    && !v.is_empty()
+                {
+                    return Ok(Some(v));
+                }
+                Ok(self.api_key.clone())
+            }
         }
     }
 
@@ -475,6 +494,7 @@ impl Provider {
             session_header,
             api_key,
             login: None,
+            token_env: None,
             num_ctx,
             keep_alive: Some("30m".into()),
             accounting: None,
