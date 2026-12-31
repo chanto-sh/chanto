@@ -239,7 +239,12 @@ pub const CATALOG: &[Hosted] = &[
         "Vercel AI Gateway",
         OAI,
         "https://ai-gateway.vercel.sh/v1",
-        &["AI_GATEWAY_API_KEY"],
+        // A standard key, a Token Pass-scoped key, or a Vercel OIDC token.
+        &[
+            "AI_GATEWAY_API_KEY",
+            "TOKEN_PASS_API_KEY",
+            "VERCEL_OIDC_TOKEN",
+        ],
     ),
     p(
         "opencode-zen",
@@ -648,6 +653,9 @@ pub fn key_page(id: &str) -> Option<&'static str> {
         "commandcode" => Some(
             "Create a Command Code API key at https://commandcode.ai/settings/keys (GOAT, Pro, Max and Team plans include API access; Go works only in Command Code).",
         ),
+        "vercel" => Some(
+            "Create an AI Gateway key at https://vercel.com/ai-gateway/api-keys (Vercel Token Pass draws from it for its featured models). Token Pass-scoped keys and Vercel OIDC tokens work too.",
+        ),
         _ => None,
     }
 }
@@ -678,11 +686,7 @@ pub fn credential(h: &Hosted) -> Option<Cred> {
         Some(crate::auth::Credential::Remote { .. }) | None => {}
         Some(crate::auth::Credential::Keychain) => {}
     }
-    if let Some(k) = h
-        .env
-        .iter()
-        .find_map(|v| std::env::var(v).ok().filter(|k| !k.is_empty()))
-    {
+    if let Some((_, k)) = env_key(h) {
         return Some(Cred::Key(k));
     }
     if h.kind.is_cloud() {
@@ -690,6 +694,17 @@ pub fn credential(h: &Hosted) -> Option<Cred> {
             .map(Cred::Cloud);
     }
     None
+}
+
+/// The environment variable holding a key for this provider right now, with
+/// its value, in the provider's order.
+pub fn env_key(h: &Hosted) -> Option<(&'static str, String)> {
+    h.env.iter().find_map(|v| {
+        std::env::var(v)
+            .ok()
+            .filter(|k| !k.is_empty())
+            .map(|k| (*v, k))
+    })
 }
 
 #[cfg(test)]
