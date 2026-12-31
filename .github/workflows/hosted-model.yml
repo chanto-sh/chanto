@@ -11,6 +11,9 @@ name: hosted model
 # The secret is a Console API key (repository secret OPENCODE_GO_API_KEY) with
 # Models: Read and Request; the Read part is the catalog check below, which
 # skips a model the plan no longer serves before spending a run on it.
+# The OpenCode Go matrix entries are commented out while the subscription is
+# ended (a run gets 403 "subscription has ended"); uncomment them to bring the
+# legs back.
 # The nightly legs use the cheap models (a run costs about $0.003-0.01, well
 # under 1% of that model's monthly Go allowance), so a nightly run stays around
 # 1% of the plan. The `latest` legs cover the current frontier models (Kimi K3,
@@ -22,6 +25,7 @@ name: hosted model
 # on every PR (.github/workflows/real-model.yml, no secrets, fork-safe), and
 # these legs are about the hosted provider layer. A pull request that touches
 # that layer runs only the four cheap Go legs, for about 0.04% of the plan.
+# With the Go legs commented out, a pull request runs none of the legs here.
 #
 # A release tag (v*) runs the nightly set (the free legs and the four cheap Go
 # ones), so a release is validated against the hosted providers; the frontier
@@ -63,57 +67,63 @@ jobs:
           - service: openrouter
             model: poolside/laguna-xs-2.1:free
             tier: nightly
+            pr: false
           - service: openrouter
             model: nvidia/nemotron-3.5-lightning:free
             tier: nightly
+            pr: false
           - service: groq
             model: qwen/qwen3.8-27b
             tier: nightly
+            pr: false
           # Google AI Studio's free tier (a project with no billing account
           # can't be charged); free-tier prompts may be used for training.
           - service: gemini
             model: gemma-4-26b-a4b-it
             tier: nightly
-          # OpenCode Go: the cheapest models, so a nightly run is negligible.
-          # --no-think keeps reasoning tokens (and the allowance they'd use) down.
-          - service: opencode-go
-            model: deepseek-v4.1-flash
-            tier: nightly
-            pr: true
-          - service: opencode-go
-            model: glm-5.3-flash
-            tier: nightly
-            pr: true
-          - service: opencode-go
-            model: minimax-m3
-            tier: nightly
-            pr: true
-          - service: opencode-go
-            model: claude-haiku-5-5
-            tier: nightly
-            pr: true
-          # Current frontier models, on demand only (see the note above).
-          - service: opencode-go
-            model: kimi-k3
-            tier: latest
-          - service: opencode-go
-            model: qwen3.8-max
-            tier: latest
-          - service: opencode-go
-            model: glm-5.3
-            tier: latest
-          - service: opencode-go
-            model: deepseek-v4-pro
-            tier: latest
-          - service: opencode-go
-            model: gemini-4-argon
-            tier: latest
-          - service: opencode-go
-            model: gpt-6-luna
-            tier: latest
-          - service: opencode-go
-            model: grok-4.7
-            tier: latest
+            pr: false
+          # OpenCode Go legs are commented out while the subscription is ended
+          # (403 "subscription has ended"); uncomment to re-enable. The nightly
+          # ones are the cheapest models, and --no-think keeps reasoning tokens
+          # (and the allowance they'd use) down.
+          # - service: opencode-go
+          #   model: deepseek-v4.1-flash
+          #   tier: nightly
+          #   pr: true
+          # - service: opencode-go
+          #   model: glm-5.3-flash
+          #   tier: nightly
+          #   pr: true
+          # - service: opencode-go
+          #   model: minimax-m3
+          #   tier: nightly
+          #   pr: true
+          # - service: opencode-go
+          #   model: claude-haiku-5-5
+          #   tier: nightly
+          #   pr: true
+          # # Current frontier models, on demand only (see the note above).
+          # - service: opencode-go
+          #   model: kimi-k3
+          #   tier: latest
+          # - service: opencode-go
+          #   model: qwen3.8-max
+          #   tier: latest
+          # - service: opencode-go
+          #   model: glm-5.3
+          #   tier: latest
+          # - service: opencode-go
+          #   model: deepseek-v4-pro
+          #   tier: latest
+          # - service: opencode-go
+          #   model: gemini-4-argon
+          #   tier: latest
+          # - service: opencode-go
+          #   model: gpt-6-luna
+          #   tier: latest
+          # - service: opencode-go
+          #   model: grok-4.7
+          #   tier: latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
