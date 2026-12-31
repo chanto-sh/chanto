@@ -6,7 +6,7 @@ expression: snapshot(buffer)
 --- screen ---
  ╭─────────────────────────────────────╮
  │                                     │
- │  ❖ chanto v0.1.30                   │
+ │  ❖ chanto v0.1.31                   │
  │    model  mock                      │
  │    cwd    /workspace/demo           │
  │    /help for commands               │

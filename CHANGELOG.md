@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v0.1.31 (December 31, 2026)
+
+- **Attachments:** mentioning a PDF with `@path` now attaches its extracted text, the same extraction `Read` uses, instead of failing with "stream did not contain valid UTF-8". Other non-text files now say plainly that they aren't UTF-8 text.
+- **Command Code provider.** The built-in `commandcode` provider speaks Command Code's Provider API at `https://api.commandcode.ai/provider/v1` with a `CMD_API_KEY` (or `chanto login commandcode`) and sends the per-conversation `CommandCode-Session-Id` header the API requires. Zero data retention is opt-in with `zdr = true` in the config or `CMD_ZDR=1` in the environment, which sends `x-cmd-zdr: 1`. GOAT, Pro, Max and Team plans include API access; the Go plan works only in Command Code.
+- **Custom provider headers.** A `[providers.<name>]` section takes a `headers` table of extra HTTP headers sent with every model request to that provider, so an API that needs a header Chanto doesn't send itself can be used without native support. A custom header replaces Chanto's own of the same name.
+- **Vercel Token Pass.** The built-in `vercel` provider accepts a standard AI Gateway key (`AI_GATEWAY_API_KEY`), a Token Pass-scoped key (`TOKEN_PASS_API_KEY`) or a Vercel OIDC token (`VERCEL_OIDC_TOKEN`, re-read on every request), so Token Pass's featured models work as `vercel/<model-id>` such as `vercel/zai/glm-5.3`.
+- **Custom provider wizard.** `chanto setup` offers a Custom provider choice that asks for a name, the API kind (`openai`, `anthropic` or `openai-responses`), the endpoint base URL, an optional API key and extra headers, and a default model, then writes the `[providers.<name>]` section and selects `<name>/<model>` as the default.
+- **Auto mode: read-only GitHub polling no longer prompts to leave the sandbox.** `gh pr view|checks|status|…` and the other read-only `gh` polling commands now run outside the sandbox without asking when that is the only way to reach the login (the macOS keychain or `~/.config/gh/hosts.yml`), as they already did inside it. Other sandbox escapes, and `gh` commands that write or print a token, still ask.
+
 ## v0.1.30 (December 20, 2026)
 
 - **Security:** Shell commands whose heredoc body names a protected secret file now need approval again, just like commands on the command line. Upgrade.
