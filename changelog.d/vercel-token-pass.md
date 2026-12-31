@@ -1,1 +1,0 @@
-- **Vercel Token Pass.** The built-in `vercel` provider accepts a standard AI Gateway key (`AI_GATEWAY_API_KEY`), a Token Pass-scoped key (`TOKEN_PASS_API_KEY`) or a Vercel OIDC token (`VERCEL_OIDC_TOKEN`, re-read on every request), so Token Pass's featured models work as `vercel/<model-id>` such as `vercel/zai/glm-5.3`.

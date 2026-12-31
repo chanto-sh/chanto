@@ -1,1 +1,0 @@
-- **Custom provider wizard.** `chanto setup` offers a Custom provider choice that asks for a name, the API kind (`openai`, `anthropic` or `openai-responses`), the endpoint base URL, an optional API key and extra headers, and a default model, then writes the `[providers.<name>]` section and selects `<name>/<model>` as the default.
