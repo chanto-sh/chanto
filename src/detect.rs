@@ -41,6 +41,7 @@ pub const RECOMMENDED: &[(&str, &str)] = &[
     ("vercel", "anthropic/claude-sonnet-4.5"),
     ("opencode-zen", "big-pickle"),
     ("opencode-go", "deepseek-v4.1-flash"),
+    ("commandcode", "deepseek/deepseek-v4-flash"),
     ("baseten", "Qwen/Qwen3-Coder-480B-A35B-Instruct"),
     (
         "bedrock",

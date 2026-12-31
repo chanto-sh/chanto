@@ -614,3 +614,11 @@ fn every_opencode_plan_has_a_default_model() {
         assert!(default_model(p).is_some(), "{p} has no default model");
     }
 }
+
+#[test]
+fn commandcode_has_a_default_model() {
+    assert_eq!(
+        default_model("commandcode").as_deref(),
+        Some("commandcode/deepseek/deepseek-v4-flash")
+    );
+}

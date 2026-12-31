@@ -1303,7 +1303,7 @@ async fn opencode_go_sends_the_conversation_session_id() {
         .unwrap();
         let mut p = builtin_provider("opencode-go", "kimi-k3").unwrap();
         assert_eq!(p.base_url, "https://opencode.ai/inference/go/openai/v1");
-        assert!(p.opencode_go);
+        assert_eq!(p.session_header, Some("x-opencode-session"));
         assert_eq!(
             p.models_url.as_deref(),
             Some("https://opencode.ai/inference/go/v1/models")
@@ -1354,7 +1354,93 @@ async fn opencode_go_sends_the_conversation_session_id() {
             1000,
         );
         zen.with_session_id(Some("ses_conversation"));
-        assert!(!zen.opencode_go && zen.headers.is_empty());
+        assert!(zen.session_header.is_none() && zen.headers.is_empty());
+    };
+    let result = futures::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(result)).await;
+    unsafe {
+        match saved_home {
+            Some(home) => std::env::set_var("CHANTO_HOME", home),
+            None => std::env::remove_var("CHANTO_HOME"),
+        }
+    }
+    let _ = std::fs::remove_dir_all(d);
+    if let Err(e) = result {
+        std::panic::resume_unwind(e);
+    }
+}
+
+#[tokio::test]
+async fn commandcode_sends_the_conversation_session_id() {
+    let _g = crate::compat::TEST_HOME_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let d = std::env::temp_dir().join(format!("chanto-commandcode-{}", uuid::Uuid::new_v4()));
+    let saved_home = std::env::var_os("CHANTO_HOME");
+    unsafe { std::env::set_var("CHANTO_HOME", &d) };
+    let result = async {
+        crate::auth::set_as(
+            "commandcode",
+            None,
+            crate::auth::Credential::ApiKey {
+                key: "cmd_sk_test".into(),
+            },
+        )
+        .unwrap();
+        let mut p = builtin_provider("commandcode", "deepseek/deepseek-v4-flash").unwrap();
+        assert_eq!(p.base_url, "https://api.commandcode.ai/provider/v1");
+        assert_eq!(p.session_header, Some("CommandCode-Session-Id"));
+        let reply = chat_sse(&[json!({
+            "choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}]
+        })]);
+        let (base, seen) = serve(vec![(200, reply)]).await;
+        p.with_session_id(Some("ses_conversation"));
+        p.base_url = format!("{base}/provider/v1");
+        let r = p
+            .chat(
+                &chat_req("deepseek/deepseek-v4-flash", vec![Message::user("hi")]),
+                &mut |_| {},
+            )
+            .await
+            .unwrap();
+        assert_eq!(r.text, "ok");
+        let head = seen.lock().unwrap().headers[0].to_ascii_lowercase();
+        assert!(
+            head.contains("commandcode-session-id: ses_conversation"),
+            "{head}"
+        );
+        assert!(
+            head.contains("authorization: bearer cmd_sk_test")
+                && head.contains("user-agent: chanto/"),
+            "{head}"
+        );
+        // The model list carries the session header too.
+        let (base, seen) = serve(vec![(
+            200,
+            json!({"object": "list", "data": [{"id": "deepseek/deepseek-v4-flash"}]}).to_string(),
+        )])
+        .await;
+        p.base_url = format!("{base}/provider/v1");
+        assert_eq!(
+            p.list_models().await.unwrap(),
+            vec!["deepseek/deepseek-v4-flash"]
+        );
+        let head = seen.lock().unwrap().headers[0].to_ascii_lowercase();
+        assert!(
+            head.contains("commandcode-session-id: ses_conversation"),
+            "{head}"
+        );
+        // A custom [providers.*] section at the same address gets the header too.
+        let mut custom = Provider::new(
+            ProviderKind::Openai,
+            "https://api.commandcode.ai/provider/v1",
+            Some("k".into()),
+            1000,
+        );
+        custom.with_session_id(Some("ses_custom"));
+        assert_eq!(
+            custom.headers[0],
+            ("CommandCode-Session-Id", "ses_custom".to_string())
+        );
     };
     let result = futures::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(result)).await;
     unsafe {
