@@ -7,19 +7,26 @@ use std::time::Duration;
 pub fn resolve(cfg: &Config, spec: &str) -> (Provider, String, String) {
     if let Some((p, m)) = spec.split_once('/') {
         if let Some(pc) = cfg.providers.get(p) {
-            return (
-                pc.provider(if pc.kind.is_hosted() {
-                    crate::llm::hosted_context(pc.kind, m)
-                } else {
-                    cfg.num_ctx()
-                }),
-                m.into(),
-                p.into(),
-            );
+            let ctx = if pc.kind.is_hosted() {
+                crate::llm::hosted_context(pc.kind, m)
+            } else if pc.num_ctx.is_some() {
+                cfg.num_ctx()
+            } else {
+                let section = pc.provider(cfg.num_ctx());
+                crate::llm::cached_context(&section.base_url, m)
+                    .or_else(|| crate::providers::section_context(p, &pc.base_url, m))
+                    .unwrap_or_else(|| cfg.num_ctx())
+            };
+            return (pc.provider(ctx), m.into(), p.into());
         }
         if (cfg.allows_builtin_hosted() || !matches!(p, "openai" | "anthropic"))
-            && let Some(provider) = crate::llm::builtin_provider(p, m)
+            && let Some(mut provider) = crate::llm::builtin_provider(p, m)
         {
+            if !provider.kind.is_hosted()
+                && let Some(ctx) = crate::llm::cached_context(&provider.base_url, m)
+            {
+                provider.num_ctx = ctx;
+            }
             return (provider, m.into(), p.into());
         }
         if p == "ollama" {

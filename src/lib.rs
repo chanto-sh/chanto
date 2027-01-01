@@ -852,7 +852,15 @@ async fn setup_session(
     // only feeds `vision`/`num_ctx` (and dump-prompt's output is independent of
     // both). Skip its network round-trip so these paths stay fast — a hosted
     // provider's model_info otherwise blocks startup ~600ms fetching `/models`.
-    let explicit_ctx = cfg.num_ctx.is_some();
+    // A provider section's own `num_ctx` is its override; a top-level `num_ctx`
+    // is the default budget, so a server-reported window still raises it.
+    let explicit_ctx = match model.split_once('/') {
+        Some((p, _)) if cfg.providers.contains_key(p) => cfg.providers[p].num_ctx.is_some(),
+        Some((p, m)) if cfg.allows_builtin_hosted() && llm::builtin_provider(p, m).is_some() => {
+            false
+        }
+        _ => cfg.num_ctx.is_some(),
+    };
     let lookup: Option<std::pin::Pin<Box<dyn std::future::Future<Output = _> + Send>>> =
         if cli.run_tool.is_some() || cli.dump_prompt {
             None
@@ -862,12 +870,19 @@ async fn setup_session(
                     let (p, m) = (cfg.providers[p].provider(cfg.num_ctx()), m.to_string());
                     Box::pin(async move { p.model_info(&m).await })
                 }
-                // A built-in hosted provider manages its own context budget; just read vision support.
+                // A built-in catalog provider reports the model's window on its
+                // `/models`; keep it so a server-reported size can raise
+                // `num_ctx`. Hosted kinds budget from the catalog table.
                 Some((p, m))
                     if cfg.allows_builtin_hosted() && llm::builtin_provider(p, m).is_some() =>
                 {
                     let (p, m) = (llm::builtin_provider(p, m).unwrap(), m.to_string());
-                    Box::pin(async move { p.model_info(&m).await.map(|(_, v)| (0, v)) })
+                    let hosted = p.kind.is_hosted();
+                    Box::pin(async move {
+                        p.model_info(&m)
+                            .await
+                            .map(|(ctx, v)| if hosted { (0, v) } else { (ctx, v) })
+                    })
                 }
                 Some(("ollama" | "lmstudio" | "llamacpp", _)) => {
                     let (p, m, _) = doctor::resolve(&cfg, &model);

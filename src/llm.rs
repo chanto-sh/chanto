@@ -257,6 +257,15 @@ fn model_info_cached(base_url: &str, model: &str) -> Option<Option<(u64, bool)>>
     Some(Some((e.get("ctx")?.as_u64()?, e.get("vision")?.as_bool()?)))
 }
 
+/// The context window a cached server lookup reported for `model` at
+/// `base_url`, when it reported one. Fresh for a day after the lookup, so a
+/// model whose window changes on the provider's side is picked up on the next
+/// start.
+pub fn cached_context(base_url: &str, model: &str) -> Option<u32> {
+    let (ctx, _) = model_info_cached(base_url, model)??;
+    (ctx > 0).then(|| ctx.min(u32::MAX as u64) as u32)
+}
+
 /// Record the server's answer for this endpoint+model, `None` when it had no
 /// metadata. Best-effort: a write failure just means the next start fetches
 /// again. The temp-then-rename keeps a concurrent reader from seeing a

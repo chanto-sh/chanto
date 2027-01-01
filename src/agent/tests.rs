@@ -1490,6 +1490,168 @@ fn opencode_go_uses_the_environments_session_id() {
     );
 }
 
+#[test]
+fn a_catalog_section_inherits_the_models_window_unless_num_ctx_is_set() {
+    let _guard = crate::compat::TEST_HOME_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let dir = tmpdir("catalog-section-window");
+    let home = dir.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let prev = std::env::var_os("CHANTO_HOME");
+    unsafe { std::env::set_var("CHANTO_HOME", &home) };
+    let env_with = |num_ctx: Option<u32>| {
+        let mut config = Config::default();
+        config.provider = ProviderKind::Openai;
+        config.providers.insert(
+            "commandcode".into(),
+            crate::config::ProviderConfig {
+                kind: ProviderKind::Openai,
+                base_url: "https://api.commandcode.ai/provider/v1".into(),
+                num_ctx,
+                ..Default::default()
+            },
+        );
+        Env::new(EnvInit {
+            config,
+            provider: Provider::new(ProviderKind::Openai, "http://127.0.0.1:1/v1", None, 4096),
+            model: "mock".into(),
+            mode: Mode::Default,
+            vision: false,
+            cwd: dir.clone(),
+            tools: Registry::builtin(),
+            mcp: vec![],
+            frontend: Arc::new(NullFrontend),
+            interactive: false,
+        })
+    };
+    let (p, _) = env_with(None).resolve("commandcode/deepseek/deepseek-v4.1-flash");
+    assert_eq!(p.num_ctx, 1_000_000);
+    let (p, _) = env_with(Some(4096)).resolve("commandcode/deepseek/deepseek-v4.1-flash");
+    assert_eq!(p.num_ctx, 4096);
+    unsafe {
+        match prev {
+            Some(h) => std::env::set_var("CHANTO_HOME", h),
+            None => std::env::remove_var("CHANTO_HOME"),
+        }
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_catalog_model_uses_the_context_the_server_reported() {
+    let _guard = crate::compat::TEST_HOME_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let dir = tmpdir("catalog-reported-window");
+    let home = dir.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let prev = std::env::var_os("CHANTO_HOME");
+    unsafe { std::env::set_var("CHANTO_HOME", &home) };
+    crate::auth::set_as(
+        "commandcode",
+        None,
+        crate::auth::Credential::ApiKey { key: "k".into() },
+    )
+    .unwrap();
+    // A cached lookup that reported a different window than the catalog table.
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let key = "https://api.commandcode.ai/provider/v1\u{0}deepseek/deepseek-v4.1-flash";
+    std::fs::write(
+        home.join("model-info-cache.json"),
+        json!({ key: { "ctx": 500_000u64, "vision": true, "t": now } }).to_string(),
+    )
+    .unwrap();
+    let mut config = Config::default();
+    config.provider = ProviderKind::Ollama;
+    let env = Env::new(EnvInit {
+        config,
+        provider: Provider::new(ProviderKind::Ollama, "http://127.0.0.1:1", None, 4096),
+        model: "mock".into(),
+        mode: Mode::Default,
+        vision: false,
+        cwd: dir.clone(),
+        tools: Registry::builtin(),
+        mcp: vec![],
+        frontend: Arc::new(NullFrontend),
+        interactive: false,
+    });
+    let (p, _) = env.resolve("commandcode/deepseek/deepseek-v4.1-flash");
+    assert_eq!(p.num_ctx, 500_000);
+    unsafe {
+        match prev {
+            Some(h) => std::env::set_var("CHANTO_HOME", h),
+            None => std::env::remove_var("CHANTO_HOME"),
+        }
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn a_section_uses_the_context_the_server_reported() {
+    let _guard = crate::compat::TEST_HOME_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let dir = tmpdir("section-reported-window");
+    let home = dir.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let prev = std::env::var_os("CHANTO_HOME");
+    unsafe { std::env::set_var("CHANTO_HOME", &home) };
+    let body = r#"{"data":[{"id":"reported-model","context_length":200000}]}"#;
+    let (base, _) =
+        crate::llm::mock::serve_bytes(vec![(200, "application/json", body.as_bytes().to_vec())])
+            .await;
+    let env_with = |num_ctx: Option<u32>| {
+        let mut config = Config::default();
+        config.provider = ProviderKind::Openai;
+        config.providers.insert(
+            "reported".into(),
+            crate::config::ProviderConfig {
+                kind: ProviderKind::Openai,
+                base_url: base.clone(),
+                num_ctx,
+                ..Default::default()
+            },
+        );
+        Env::new(EnvInit {
+            config,
+            provider: Provider::new(ProviderKind::Openai, "http://127.0.0.1:1/v1", None, 4096),
+            model: "mock".into(),
+            mode: Mode::Default,
+            vision: false,
+            cwd: dir.clone(),
+            tools: Registry::builtin(),
+            mcp: vec![],
+            frontend: Arc::new(NullFrontend),
+            interactive: false,
+        })
+    };
+    // Before any lookup the session's default budget applies.
+    let (p, _) = env_with(None).resolve("reported/reported-model");
+    assert_eq!(p.num_ctx, 4096);
+    // The server's report is cached and wins over the fallback.
+    let info = Provider::new(ProviderKind::Openai, &base, None, 4096)
+        .model_info("reported-model")
+        .await
+        .unwrap();
+    assert_eq!(info, (200_000, true));
+    let (p, _) = env_with(None).resolve("reported/reported-model");
+    assert_eq!(p.num_ctx, 200_000);
+    // A section's own num_ctx still overrides it.
+    let (p, _) = env_with(Some(8192)).resolve("reported/reported-model");
+    assert_eq!(p.num_ctx, 8192);
+    unsafe {
+        match prev {
+            Some(h) => std::env::set_var("CHANTO_HOME", h),
+            None => std::env::remove_var("CHANTO_HOME"),
+        }
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[tokio::test]
 async fn auto_mode_offers_a_classifier_block_to_the_human() {
     let dir = tmpdir("auto-ask");

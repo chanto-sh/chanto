@@ -90,6 +90,36 @@ fn local_prefixes_resolve_to_their_default_servers() {
 }
 
 #[test]
+fn a_catalog_section_without_num_ctx_gets_the_models_window() {
+    let _guard = crate::compat::TEST_HOME_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir().join(format!("chanto-doctor-{}", uuid::Uuid::new_v4()));
+    let home = dir.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let prev = std::env::var_os("CHANTO_HOME");
+    unsafe { std::env::set_var("CHANTO_HOME", &home) };
+    let mut cfg = Config::default();
+    cfg.providers.insert(
+        "commandcode".into(),
+        toml::from_str("kind = \"openai\"\nbase_url = \"https://api.commandcode.ai/provider/v1\"")
+            .unwrap(),
+    );
+    let (p, _, _) = resolve(&cfg, "commandcode/deepseek/deepseek-v4.1-flash");
+    assert_eq!(p.num_ctx, 1_000_000);
+    cfg.providers.get_mut("commandcode").unwrap().num_ctx = Some(4096);
+    let (p, _, _) = resolve(&cfg, "commandcode/deepseek/deepseek-v4.1-flash");
+    assert_eq!(p.num_ctx, 4096);
+    unsafe {
+        match prev {
+            Some(h) => std::env::set_var("CHANTO_HOME", h),
+            None => std::env::remove_var("CHANTO_HOME"),
+        }
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn credentials_name_their_source() {
     let mut cfg = Config::default();
     assert_eq!(credential(&cfg, "ollama/qwen"), None);
