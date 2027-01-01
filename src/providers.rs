@@ -634,8 +634,55 @@ pub fn context(id: &str, model: &str) -> Option<u32> {
         ("deepseek", m) if m.starts_with("deepseek-flash") || m.starts_with("deepseek-v4") => {
             Some(1_000_000)
         }
+        // Command Code prefixes ids with the maker (`deepseek/deepseek-v4.1-flash`);
+        // the windows are the ones in its published pricing table.
+        ("commandcode", m) => {
+            let lower = m.to_ascii_lowercase();
+            let name = lower.rsplit_once('/').map_or(lower.as_str(), |(_, n)| n);
+            match name {
+                "glm-5" | "minimax-m2.5" => Some(200_000),
+                "mistral-large-4" => Some(524_288),
+                "qwen3.8-27b" | "hy3-paid" | "inkling" | "kimi-k2.5" => Some(262_144),
+                "grok-4.5" => Some(500_000),
+                "subq-snap-1.3" => Some(393_216),
+                n if n.starts_with("deepseek-v4")
+                    || n.starts_with("glm-5.2")
+                    || n.starts_with("glm-5.3")
+                    || n.starts_with("glm-5.4")
+                    || n.starts_with("kimi-k3")
+                    || n.starts_with("minimax-m3")
+                    || n.starts_with("minimax-m4")
+                    || n.starts_with("mistral-5")
+                    || n.starts_with("qwen4")
+                    || n.starts_with("qwen3.7")
+                    || n.starts_with("qwen3.8-max")
+                    || n.starts_with("qwen3.8-omni")
+                    || n.starts_with("qwen3.8-flash")
+                    || n.starts_with("hy4")
+                    || n.starts_with("inkling-2")
+                    || n == "inkling-small"
+                    || n.starts_with("subq-savant")
+                    || n.starts_with("mimo-v2.6") =>
+                {
+                    Some(1_000_000)
+                }
+                n if n.starts_with("kimi-k2") => Some(262_144),
+                n if n.starts_with("jev") => Some(32_768),
+                _ => None,
+            }
+        }
         _ => None,
     }
+}
+
+/// A model's documented window for a `[providers.<id>]` section that points at
+/// a catalog provider's own endpoint. The section's `num_ctx` still wins.
+pub fn section_context(id: &str, base_url: &str, model: &str) -> Option<u32> {
+    let h = find(id)?;
+    if h.base_url.trim_end_matches('/') != base_url.trim_end_matches('/') {
+        return None;
+    }
+    context(h.id, model)
 }
 
 /// Where to create a key, said before `chanto login` asks for one.

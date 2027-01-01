@@ -1125,8 +1125,15 @@ impl Env {
             if let Some(pc) = self.config.providers.get(prefix) {
                 let ctx = if pc.kind.is_hosted() {
                     llm::hosted_context(pc.kind, rest)
+                } else if pc.num_ctx.is_some() {
+                    self.config.num_ctx()
                 } else {
-                    self.provider().num_ctx
+                    // What the server last reported (a cached lookup), then the
+                    // catalog table, then the session's default budget.
+                    let p = pc.provider(self.config.num_ctx());
+                    llm::cached_context(&p.base_url, rest)
+                        .or_else(|| crate::providers::section_context(prefix, &pc.base_url, rest))
+                        .unwrap_or_else(|| self.provider().num_ctx)
                 };
                 return (pc.provider(ctx), rest.to_string());
             }
@@ -1134,8 +1141,13 @@ impl Env {
             // anthropic/ and openai/ stay local when the default server is a custom one that
             // names its models that way (LM Studio, vLLM).
             if (self.config.allows_builtin_hosted() || !matches!(prefix, "openai" | "anthropic"))
-                && let Some(p) = llm::builtin_provider(prefix, rest)
+                && let Some(mut p) = llm::builtin_provider(prefix, rest)
             {
+                if !p.kind.is_hosted()
+                    && let Some(ctx) = llm::cached_context(&p.base_url, rest)
+                {
+                    p.num_ctx = ctx;
+                }
                 return (p, rest.to_string());
             }
         }

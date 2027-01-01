@@ -121,3 +121,38 @@ async fn a_vercel_oidc_token_is_re_read_for_each_request() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn command_code_models_use_their_published_windows() {
+    assert_eq!(
+        context("commandcode", "deepseek/deepseek-v4.1-flash"),
+        Some(1_000_000)
+    );
+    assert_eq!(
+        context("commandcode", "deepseek/deepseek-v4-flash-fast"),
+        Some(1_000_000)
+    );
+    assert_eq!(context("commandcode", "zai-org/GLM-5"), Some(200_000));
+    assert_eq!(
+        context("commandcode", "moonshotai/Kimi-K2.7-Code"),
+        Some(262_144)
+    );
+    assert_eq!(context("commandcode", "xai/grok-4.5"), Some(500_000));
+    assert_eq!(context("commandcode", "mystery/model"), None);
+}
+
+#[test]
+fn a_section_at_a_catalog_endpoint_inherits_its_windows() {
+    let url = find("commandcode").unwrap().base_url;
+    let model = "deepseek/deepseek-v4.1-flash";
+    assert_eq!(section_context("commandcode", url, model), Some(1_000_000));
+    assert_eq!(
+        section_context("commandcode", &format!("{url}/"), model),
+        Some(1_000_000)
+    );
+    assert_eq!(
+        section_context("commandcode", "http://localhost:8080/v1", model),
+        None
+    );
+    assert_eq!(section_context("custom", url, model), None);
+}
